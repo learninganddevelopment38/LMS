@@ -549,3 +549,9 @@ table { width: 100%; border-collapse: collapse; }
 .btn-row.center { justify-content: center; }
 .muted-sm.block { display: block; margin-top: 2px; }
 .boot-loading { padding: 48px 16px; text-align: center; color: var(--ink-3); }
+.md-img { margin: 1.2em 0; text-align: center; }
+.md-img img { max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line, #eadfd3); }
+.md-img figcaption { margin-top: 8px; font-size: .85rem; color: var(--ink-3); }
+.md-img.img-fail img { display: none; }
+.md-img.img-fail::before { content: 'Gambar tidak dapat dimuat. Periksa alamat atau nama berkasnya.'; display: block; padding: 18px; border: 1.5px dashed var(--orange-200); border-radius: 12px; color: var(--ink-3); font-size: .9rem; }
+.img-bad { color: #b42318; font-size: .9rem; }

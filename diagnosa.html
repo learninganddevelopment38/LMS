@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Pemeriksa Koneksi | Tigalapan Learning Center</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #2b2118; line-height: 1.5; }
+  h1 { font-size: 1.3rem; } .row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; margin: 8px 0; background: #f6f1ec; }
+  .ok { background: #e6f6ea; } .bad { background: #fde7e4; } .warn { background: #fff4dc; }
+  .dot { font-weight: 700; width: 1.2em; flex: none; } small { color: #6b5d50; display: block; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #cdbfb2; width: 100%; box-sizing: border-box; margin: 4px 0; }
+  button { background: #f77a1c; color: #fff; border: 0; font-weight: 700; cursor: pointer; }
+  code { background: #eee4da; padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Pemeriksa Koneksi Database</h1>
+<p>Halaman ini hanya memeriksa. Tidak ada data yang diubah.</p>
+<div id="out"></div>
+<h2 style="font-size:1.05rem;margin-top:24px">Coba login (opsional)</h2>
+<input id="nik" placeholder="NIK" autocomplete="off" />
+<input id="pw" type="password" placeholder="Password" autocomplete="off" />
+<button id="go">Periksa login ini</button>
+<div id="out2"></div>
+
+<script src="js/config.js"></script>
+<script>
+(function () {
+  const out = document.getElementById('out'), out2 = document.getElementById('out2');
+  const add = (box, cls, title, detail) => { const d = document.createElement('div'); d.className = 'row ' + cls;
+    d.innerHTML = '<span class="dot">' + ({ ok: 'OK', bad: 'X', warn: '!' }[cls]) + '</span><div><strong></strong><small></small></div>';
+    d.querySelector('strong').textContent = title; d.querySelector('small').textContent = detail || ''; box.appendChild(d); };
+  const C = (window.TLC && TLC.CONFIG) || null;
+  const rpc = (fn, args) => {
+    const h = { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey };
+    if (/^eyJ/.test(C.supabaseAnonKey)) h.Authorization = 'Bearer ' + C.supabaseAnonKey;
+    return fetch(C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, { method: 'POST', headers: h, body: JSON.stringify(args) })
+      .then(r => r.json().catch(() => ({})).then(b => ({ status: r.status, body: b })));
+  };
+  function explain(r) {
+    const m = JSON.stringify(r.body || '');
+    if (r.status === 401 || /Invalid API key|apikey/i.test(m)) return ['bad', 'Kunci ditolak oleh Supabase', 'Kunci di js/config.js salah atau terpotong. Salin ulang "Publishable key" dari Supabase > Project Settings > API Keys.'];
+    if (r.status === 404 || /Could not find the function|PGRST202/i.test(m)) return ['bad', 'Fungsi database tidak ditemukan', 'SQL dari supabase/setup.sql belum dijalankan (atau gagal). Jalankan lagi seluruh isi file itu di SQL Editor.'];
+    if (/permission denied/i.test(m)) return ['bad', 'Akses fungsi ditolak', 'Jalankan lagi seluruh isi supabase/setup.sql di SQL Editor Supabase, lalu coba lagi.'];
+    return ['bad', 'Respons tidak dikenal (status ' + r.status + ')', m.slice(0, 200)];
+  }
+  if (!C) { add(out, 'bad', 'js/config.js tidak terbaca', 'File js/config.js rusak (kemungkinan kurang tanda kutip) atau belum terunggah.'); return; }
+  if (!C.supabaseUrl || !C.supabaseAnonKey) { add(out, 'bad', 'js/config.js masih kosong', 'URL dan/atau kunci belum terisi di situs yang tayang. Unggah config.js yang sudah diisi ke GitHub, tunggu Netlify selesai, lalu tekan Ctrl+Shift+R.'); return; }
+  add(out, 'ok', 'js/config.js terisi', C.supabaseUrl);
+  if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(C.supabaseUrl)) add(out, 'warn', 'Bentuk URL tidak biasa', 'Seharusnya https://xxxx.supabase.co tanpa tambahan di belakangnya.');
+  add(out, /^(sb_publishable_|eyJ)/.test(C.supabaseAnonKey) ? 'ok' : 'warn', 'Kunci terisi', 'Awal kunci: ' + C.supabaseAnonKey.slice(0, 18) + '... (panjang ' + C.supabaseAnonKey.length + ')');
+  if (/^sb_secret_/.test(C.supabaseAnonKey)) add(out, 'bad', 'BAHAYA: ini kunci rahasia', 'Ganti dengan Publishable key, dan buat ulang secret key di Supabase.');
+  rpc('tlc_login', { p_nik: '__cek__', p_password: '__cek__' }).then(function (r) {
+    if (r.status === 200 && r.body && r.body.ok === false) add(out, 'ok', 'Terhubung ke database dan fungsi login ditemukan', 'Koneksi sehat. Kalau login masih gagal, berarti NIK atau password-nya yang tidak cocok.');
+    else { const e = explain(r); add(out, e[0], e[1], e[2]); }
+  }).catch(function () { add(out, 'bad', 'Tidak bisa menjangkau Supabase', 'URL salah, internet bermasalah, atau project Supabase sedang dijeda (cek dashboard Supabase > Restore project).'); });
+
+  document.getElementById('go').addEventListener('click', function () {
+    out2.innerHTML = ''; if (!C || !C.supabaseUrl) { add(out2, 'bad', 'config.js masih kosong', ''); return; }
+    const nik = document.getElementById('nik').value.trim(), pw = document.getElementById('pw').value;
+    rpc('tlc_login', { p_nik: nik, p_password: pw }).then(function (r) {
+      if (r.status === 200 && r.body.ok) { add(out2, 'ok', 'Login BERHASIL untuk NIK ' + nik, 'Akun dan password cocok.'); rpc('tlc_logout', { p_token: r.body.token }); }
+      else if (r.status === 200) add(out2, 'bad', r.body.error, r.body.error.indexOf('salah') > -1 ? 'Kemungkinan NIK/password tidak cocok. Periksa huruf besar-kecil dan karakter mirip (I dan 1, O dan 0). Di Supabase jalankan: select nik from tlc_employees;' : '');
+      else { const e = explain(r); add(out2, e[0], e[1], e[2]); }
+    }).catch(() => add(out2, 'bad', 'Tidak bisa menjangkau Supabase', ''));
+  });
+})();
+</script>
+</body>
+</html>

@@ -305,7 +305,7 @@
             '<div class="field"><span class="label">Materi Wajib untuk</span><div class="check-row">' + checks('wajib', v.wajib || []) + '</div><small>Hanya berlaku untuk level posisi yang menjadi target.</small></div>' +
             '<div class="field form-full"><label class="check"><input type="checkbox" id="c-draft"' + (v.draft ? ' checked' : '') + ' /> Tandai sebagai materi draf (menampilkan catatan bahwa isi belum final)</label></div>' +
             '<div class="form-full"><div class="sec-head"><h3>Submateri</h3><button type="button" class="btn btn-secondary btn-sm" id="addSec">' + icon('plus', 15) + ' Tambah Submateri</button></div>' +
-            '<p class="muted-sm">Format isi: <code>## Judul</code>, <code>- poin</code>, <code>1. langkah</code>, <code>| kolom | kolom |</code> (tabel), <code>&gt; catatan</code>, <code>!flow A &gt; B &gt; C</code>, dan <code>**tebal**</code>.</p>' +
+            '<p class="muted-sm">Format isi: <code>## Judul</code>, <code>- poin</code>, <code>1. langkah</code>, <code>| kolom | kolom |</code> (tabel), <code>&gt; catatan</code>, <code>!flow A &gt; B &gt; C</code>, <code>!img images/foto.jpg | keterangan</code> (gambar), dan <code>**tebal**</code>.</p>' +
             '<div id="secList"></div></div><div id="c-err" class="form-error form-full" role="alert" hidden></div></form>';
 
           const h = T.modal({

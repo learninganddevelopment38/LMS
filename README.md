@@ -86,3 +86,11 @@ Batasan yang perlu diketahui:
 - Admin melihat progres terbaru setelah memuat ulang halaman.
 - Pengunci video tetap berjalan di peramban sehingga bisa dilewati oleh orang yang paham teknis.
 - Cadangkan data secara berkala (Supabase > Database > Backups, atau ekspor tabel `tlc_*`).
+
+## Gambar di materi
+Di isi submateri (Manajemen Materi > Edit > Submateri) tulis satu baris:
+`!img images/nama-file.jpg | Keterangan gambar`
+Gambar bisa berupa berkas di folder `images/` (unggah ke GitHub bersama situs) atau alamat `https://...` yang berakhiran jpg/png/gif/webp/svg. Gunakan nama berkas tanpa spasi dan ukuran di bawah 1 MB. Berkas di folder `images/` ikut tampil untuk semua karyawan; gambar dari alamat lain butuh internet.
+
+## Pemeriksa koneksi
+Buka `/diagnosa.html` di situs untuk memeriksa apakah `js/config.js` terisi dan Supabase terhubung (bisa juga mencoba NIK dan password).

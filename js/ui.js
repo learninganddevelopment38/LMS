@@ -152,7 +152,23 @@
       return '<div class="flow-step"><span class="flow-num">' + (i + 1) + '</span><span class="flow-text">' + inline(s) + '</span></div>';
     }).join('') + '</figure>';
   }
-  const isSpecial = l => /^(#{2,3} |!flow |> |\||- |\d+\.\s)/.test(l);
+  // Gambar: alamat https://... atau berkas di folder situs (mis. images/foto.jpg); hanya jpg/png/gif/webp/svg
+  function safeImgUrl(u) {
+    u = String(u || '').trim();
+    if (!/\.(jpe?g|png|gif|webp|svg)(\?[^\s]*)?$/i.test(u)) return '';
+    if (/^https:\/\//i.test(u)) return u;
+    if (/^[A-Za-z0-9_\-\/. ]+$/.test(u) && u.indexOf('..') === -1 && u.charAt(0) !== '/') return u;
+    return '';
+  }
+  function imgFig(spec) {
+    const parts = spec.split('|').map(x => x.trim());
+    const url = safeImgUrl(parts[0]);
+    if (!url) return '<p class="img-bad">Gambar tidak valid: gunakan alamat https:// atau path seperti images/foto.jpg (jpg, png, gif, webp, svg).</p>';
+    const cap = parts[1] || '';
+    return '<figure class="md-img"><img src="' + esc(url) + '" alt="' + esc(cap || 'Gambar materi') + '" loading="lazy" onerror="this.parentNode.classList.add(\'img-fail\')" />' +
+      (cap ? '<figcaption>' + inline(cap) + '</figcaption>' : '') + '</figure>';
+  }
+  const isSpecial = l => /^(#{2,3} |!flow |!img |> |\||- |\d+\.\s)/.test(l);
 
   T.md = function (src) {
     const lines = String(src || '').replace(/\r/g, '').split('\n');
@@ -163,6 +179,7 @@
       if (!l) { i++; continue; }
       if (l.indexOf('### ') === 0) { out.push('<h4>' + inline(l.slice(4)) + '</h4>'); i++; continue; }
       if (l.indexOf('## ') === 0) { out.push('<h3>' + inline(l.slice(3)) + '</h3>'); i++; continue; }
+      if (l.indexOf('!img ') === 0) { out.push(imgFig(l.slice(5))); i++; continue; }
       if (l.indexOf('!flow ') === 0) {
         out.push(flowFig(l.slice(6).split('>').map(s => s.trim()).filter(Boolean)));
         i++; continue;
