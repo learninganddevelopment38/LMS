@@ -9,7 +9,7 @@
    ========================================================================== */
 (function (T) {
   T.CONFIG = {
-    supabaseUrl: '',      // contoh: 'https://yjhsbqjpnrwzssiovwgt.supabase.co'
-    supabaseAnonKey: ''   // sb_publishable_zfFy-tc5embx5rfiSfv6sQ_wi9cM0ot
+    supabaseUrl: 'https://yjhsbqjpnrwzssiovwgt.supabase.co',
+    supabaseAnonKey: 'sb_publishable_zfFy-tc5embx5rfiSfv6sQ_wi9cM0ot'
   };
 })(window.TLC = window.TLC || {});
