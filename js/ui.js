@@ -109,6 +109,18 @@
     const p = String(name || '?').trim().split(/\s+/);
     return ((p[0] || '')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
   };
+  // Lama bekerja dari tanggal bergabung, mis. "2 tahun 3 bulan"
+  T.tenure = function (joinISO, nowDate) {
+    const j = new Date(joinISO);
+    if (!joinISO || isNaN(j)) return '-';
+    const n = nowDate || new Date();
+    let months = (n.getFullYear() - j.getFullYear()) * 12 + (n.getMonth() - j.getMonth());
+    if (n.getDate() < j.getDate()) months--;
+    if (months < 0) return 'Belum bergabung';
+    if (months < 1) return 'Kurang dari 1 bulan';
+    const y = Math.floor(months / 12), m = months % 12;
+    return (y ? y + ' tahun' : '') + (y && m ? ' ' : '') + (m ? m + ' bulan' : '');
+  };
   T.todayISO = () => new Date().toISOString().slice(0, 10);
   T.avg = function (arr) {
     const a = arr.filter(v => typeof v === 'number' && !isNaN(v));

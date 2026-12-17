@@ -547,3 +547,5 @@ table { width: 100%; border-collapse: collapse; }
 .req-list li.ok { background: var(--green-bg); border-color: transparent; color: var(--green); }
 .req-list li.todo { background: var(--orange-50); border-color: var(--orange-200); color: var(--orange-700); }
 .btn-row.center { justify-content: center; }
+.muted-sm.block { display: block; margin-top: 2px; }
+.boot-loading { padding: 48px 16px; text-align: center; color: var(--ink-3); }

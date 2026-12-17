@@ -5,9 +5,9 @@ Vanilla HTML, CSS, dan JavaScript. Tanpa build, tanpa dependensi. Buka `index.ht
 ## Akun demo
 | Peran | NIK | Password |
 |---|---|---|
-| Staff Toko | 2024101 | demo123 |
-| Store Leader | 2022201 | demo123 |
-| Assistant Store Head | 2021301 | demo123 |
+| Store Staff | 2024101 | demo123 |
+| Store Leader (SH/ASH) | 2022201 | demo123 |
+| Commercial Leader | 2021301 | demo123 |
 | Admin HRD/L&D | 2020001 | admin123 |
 
 Tombol "Reset data demo" di halaman login mengembalikan semua data ke kondisi awal.
@@ -47,3 +47,42 @@ Aturan bagi karyawan:
 Contoh bawaan: materi "Teknik Komunikasi dan Smiling Voice" memakai `videos/demo-video.mp4` (placeholder).
 
 Catatan: pembatasan berjalan di peramban sehingga masih bisa dilewati pengguna yang paham teknis. Untuk penegakan yang kuat, catat dan validasi progres tontonan di server. Pemutar YouTube membutuhkan koneksi internet dan sebaiknya dibuka lewat http(s), bukan langsung dari berkas (file://).
+
+## Data karyawan, Data Master, dan target materi
+- **Posisi** diketik bebas oleh admin. **Level Posisi** (Store Staff, Store Leader (SH/ASH), Commercial Leader, Office Staff) tetap menjadi dasar materi wajib.
+- **Departemen/Divisi** dan **Penempatan** dipilih dari dropdown yang daftarnya dikelola di menu admin **Data Master** (tambah, ubah nama, hapus). Mengubah nama ikut memperbarui data karyawan. Data yang masih dipakai karyawan tidak bisa dihapus.
+- **Tanggal Bergabung** wajib diisi; **Lama Bekerja** dihitung otomatis (tabel karyawan, profil, monitoring, laporan).
+- Materi dapat ditargetkan per **Level Posisi** dan per **Departemen** (tanpa centang departemen = semua departemen). Daftar awal ada di `T.DIVISI` dan `T.LOKASI` pada `js/data.js`.
+
+## Login karyawan baru
+Data prototype tersimpan di `localStorage` peramban masing-masing. Karyawan yang ditambahkan admin hanya bisa login di peramban/perangkat yang sama dan hilang bila data situs dihapus. Untuk dipakai bersama banyak orang, aplikasi perlu database server dan autentikasi yang aman.
+
+## Level Posisi
+Level Posisi (Store Staff, Store Leader (SH/ASH), Commercial Leader, Office Staff, Supervisor, Manager) kini dikelola di menu **Data Master** (tambah, ubah nama, hapus). Materi yang berlaku untuk semua level otomatis mencakup Supervisor dan Manager; materi khusus toko tidak. Atur target materi lewat Manajemen Materi.
+
+## Menyambungkan ke Supabase (agar semua karyawan bisa login dari perangkat mana pun)
+
+Tanpa langkah ini aplikasi berjalan sebagai prototype: data hanya tersimpan di peramban masing-masing.
+
+1. **Buat project** di https://supabase.com (gratis) > New project. Simpan database password-nya.
+2. **Jalankan SQL**: menu *SQL Editor* > *New query* > tempel seluruh isi `supabase/setup.sql` > *Run*. (Aman dijalankan ulang.)
+3. **Buat admin pertama**: di SQL Editor jalankan (ganti isinya, password minimal 8 karakter):
+   ```sql
+   select tlc_create_first_admin('NIK_ADMIN', 'Nama Admin', 'PASSWORD_ADMIN');
+   ```
+4. **Salin kunci**: *Project Settings > API*. Ambil **Project URL** dan kunci **anon / publishable**. Jangan memakai `service_role`.
+5. **Isi `js/config.js`**:
+   ```js
+   T.CONFIG = { supabaseUrl: 'https://xxxx.supabase.co', supabaseAnonKey: 'kunci-anon-publik' };
+   ```
+6. **Deploy ulang** ke Netlify/Vercel/GitHub Pages.
+7. **Login sebagai admin** satu kali. Materi dan kuis awal otomatis dimuat ke database. Setelah itu tambah karyawan lewat *Manajemen Karyawan*; karyawan bisa langsung login dari perangkat mana pun.
+
+Keamanan yang sudah ada: tabel tertutup (kunci publik tidak bisa membaca tabel langsung), password di-hash bcrypt, login terkunci 10 menit setelah 5 kali salah, karyawan hanya bisa menyimpan progres miliknya sendiri, sesi berlaku 7 hari.
+
+Batasan yang perlu diketahui:
+- Kunci jawaban kuis ikut terkirim ke peramban karyawan (penilaian dilakukan di peramban). Cukup untuk pelatihan internal, belum untuk ujian bernilai tinggi.
+- Bila dua admin mengedit materi/kuis bersamaan, simpanan terakhir yang berlaku.
+- Admin melihat progres terbaru setelah memuat ulang halaman.
+- Pengunci video tetap berjalan di peramban sehingga bisa dilewati oleh orang yang paham teknis.
+- Cadangkan data secara berkala (Supabase > Database > Backups, atau ekspor tabel `tlc_*`).

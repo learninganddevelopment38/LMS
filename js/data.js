@@ -15,14 +15,17 @@
     { id: 'operational', name: 'Operational Training', icon: 'clipboard', colors: ['#F7AC6B', '#C95A12'] }
   ];
   T.DEMO_VIDEO = 'videos/demo-video.mp4'; // video contoh (placeholder), ganti dengan video resmi
-  T.JABATAN = ['Store Staff', 'Store Leader (SH/ASH)', 'Commersial Leader', 'Office Staff']; // jabatan penerima materi
-  T.JABATAN_ALL = T.JABATAN.concat(['Staff HRD/L&D']);
+  T.JABATAN = ['Store Staff', 'Store Leader (SH/ASH)', 'Commercial Leader', 'Office Staff', 'Supervisor', 'Manager']; // Level Posisi awal (dikelola admin lewat Data Master)
+  T.JABATAN_BASE = ['Store Staff', 'Store Leader (SH/ASH)', 'Commercial Leader', 'Office Staff']; // level pada versi data sebelumnya
+  T.ADMIN_LEVEL = 'Staff HRD/L&D'; // level khusus akun admin, tidak ikut daftar master
+  T.JABATAN_ALL = T.JABATAN.concat([T.ADMIN_LEVEL]);
   T.LEVELS = ['Level 1 - Dasar', 'Level 2 - Menengah', 'Level 3 - Lanjutan'];
-  T.DIVISI = ['Commercial', 'HRGA', 'Finance, Acc & Tax', 'Sales & Marketing', 'Supply Chain Management', 'Produksi', 'Sublime & Digital Printing', 'Management Support', 'Business Development'];
-  T.LOKASI = ['Head Office', 'Konveksi Mks', 'Distribution Center', 'Konveksi Bandung', 'MAMU BTP', 'MAMU Gowa', 'MAMU Palopo', 'MAMU Manado', 'MAMU Samarinda', 'MAMU Kendari', 'Tigalapankaos BTP', 'Tigalapankaos Palu', 'Tigalapankaos Polman', 'Tigalapankaos Bone', 'Tigalapankaos Toraja'];
+  // Daftar awal Departemen/Divisi dan Penempatan. Setelah aplikasi berjalan, daftar ini dikelola admin lewat menu "Data Master".
+  T.DIVISI = ['Finance, Acc & Tax', 'HRGA', 'Sales & Marketing', 'Supply Chain Management', 'Produksi', 'Commercial', 'Sublime & Digital Printing', 'Management Support', 'Business Development'];
+  T.LOKASI = ['Office', 'Konveksi MKS', 'Distribution Center', 'Tigalapankaos BTP', 'Tigalapankaos Palu', 'Tigalapankaos Polman', 'Tigalapankaos Bone', 'Tigalapankaos Toraja', 'MAMU TMT', 'MAMU BTP', 'MAMU Gowa', 'MAMU Palopo', 'MAMU Manado', 'MAMU Samarinda', 'MAMU Kendari', 'Konveksi Bandung'];
 
   const ALL = T.JABATAN.slice();
-  const STORE = ['Store Staff', 'Store Leader (SH/ASH)', 'Commersial Leader'];
+  const STORE = ['Store Staff', 'Store Leader (SH/ASH)', 'Commercial Leader'];
 
   /* ---------- Helper pembuat data ---------- */
   const Q = (q, o, a) => ({ q: q, o: o, a: a });
@@ -153,12 +156,12 @@ Tigalapan Indonesia adalah tempat Anda bekerja dan bertumbuh. Memahami perusahaa
 |---|---|
 | Store Staff | Melayani customer, menjaga display dan kebersihan toko |
 | Store Leader (SH/ASH) | Memimpin tim di toko dan memastikan pelayanan berjalan baik |
-| Commersial Leader | Membantu pengelolaan toko dan pengembangan tim |
+| Commercial Leader | Membantu pengelolaan toko dan pengembangan tim |
 | Office Staff | Mendukung operasional perusahaan dari kantor |
 
 Uraian tugas resmi setiap jabatan dibahas lebih lanjut pada materi **SOP dan Job Description**.`),
         sec('Alur Komunikasi Kerja', `## Kepada siapa Anda bertanya?
-!flow Rekan kerja > Store Leader (SH/ASH) > Commersial Leader > HRD/L&D
+!flow Rekan kerja > Store Leader (SH/ASH) > Commercial Leader > HRD/L&D
 
 - Pertanyaan pekerjaan sehari-hari: tanyakan ke atasan langsung atau Store Leader (SH/ASH).
 - Kendala akun atau pembelajaran: hubungi tim HRD/L&D.
@@ -308,7 +311,7 @@ Saat toko ramai dan Anda sedang sibuk, tetap **sapa customer baru dan beri tahu 
     {
       id: 's3', cat: 'service', title: 'Effective Communication',
       desc: 'Unsur komunikasi, mendengarkan aktif, serta bahasa tubuh yang mendukung pelayanan.',
-      dur: 30, roles: ALL, wajib: ['Store Staff', 'Store Leader (SH/ASH)', 'Commersial Leader'], order: 30, addedDays: 40, draft: false,
+      dur: 30, roles: ALL, wajib: ['Store Staff', 'Store Leader (SH/ASH)', 'Commercial Leader'], order: 30, addedDays: 40, draft: false,
       sections: [
         sec('Unsur Komunikasi', `## Empat unsur komunikasi
 | Unsur | Penjelasan |
@@ -345,7 +348,7 @@ Pesan yang efektif **jelas, singkat, dan sopan**. Hindari kalimat berbelit dan i
     {
       id: 's4', cat: 'service', title: 'Problem Solving',
       desc: 'Langkah sistematis mengenali masalah, mencari akar penyebab, dan memilih solusi di toko.',
-      dur: 35, roles: STORE, wajib: ['Store Leader (SH/ASH)', 'Commersial Leader'], order: 40, addedDays: 36, draft: false,
+      dur: 35, roles: STORE, wajib: ['Store Leader (SH/ASH)', 'Commercial Leader'], order: 40, addedDays: 36, draft: false,
       sections: [
         sec('Langkah Problem Solving', `## Alur dasar
 !flow Kenali masalah > Cari penyebab > Susun opsi solusi > Pilih dan jalankan > Evaluasi hasil
@@ -413,7 +416,7 @@ Jika keluhan di luar kewenangan, **eskalasikan ke Store Leader (SH/ASH) dan info
     {
       id: 's6', cat: 'service', title: 'Teknik Komunikasi dan Smiling Voice', video: T.DEMO_VIDEO,
       desc: 'Menyampaikan kesan ramah melalui suara, intonasi, dan pilihan kata di telepon maupun pesan.',
-      dur: 25, roles: ALL, wajib: ['Store Leader (SH/ASH)', 'Commersial Leader'], order: 60, addedDays: 28, draft: false,
+      dur: 25, roles: ALL, wajib: ['Store Leader (SH/ASH)', 'Commercial Leader'], order: 60, addedDays: 28, draft: false,
       sections: [
         sec('Apa itu Smiling Voice', `## Suara yang terdengar tersenyum
 **Smiling voice** adalah suara yang terdengar ramah seolah-olah pembicaranya tersenyum. Customer tidak melihat wajah Anda saat berbicara di telepon, sehingga suara menjadi kesan pertama.
@@ -549,7 +552,7 @@ Manfaat SOP bagi tim: **pekerjaan lebih konsisten dan kesalahan berkurang**.`),
       ]
     },
     {
-      id: 'o3', cat: 'operational', title: 'Prosedur Commercial',
+      id: 'o3', cat: 'operational', title: 'Prosedur Operasional Toko',
       desc: 'Prosedur umum buka toko, operasional harian, dan tutup toko.',
       dur: 40, roles: STORE, wajib: STORE, order: 30, addedDays: 24, draft: true,
       sections: [
@@ -649,18 +652,21 @@ Hubungi **112**, nomor darurat nasional, bila keadaan membutuhkan bantuan darura
   /* ---------- Karyawan contoh ---------- */
   const DEMO_PASSWORD = 'demo123';
   const ADMIN_PASSWORD = 'admin123';
-  const U = (nik, name, jabatan, lokasi, level, join, divisi) => ({
-    nik: nik, password: DEMO_PASSWORD, name: name, role: 'karyawan', jabatan: jabatan,
+  // jabatan = Level Posisi (dipakai untuk menentukan materi); posisi = nama posisi bebas yang diisi admin
+  const U = (nik, name, jabatan, lokasi, level, join, divisi, posisi) => ({
+    nik: nik, password: DEMO_PASSWORD, name: name, role: 'karyawan', jabatan: jabatan, posisi: posisi || jabatan,
     divisi: divisi || 'Commercial', lokasi: lokasi, level: level, joinDate: join, active: true
   });
   const L1 = T.LEVELS[0], L2 = T.LEVELS[1], L3 = T.LEVELS[2];
-  const MKS = T.LOKASI[0], SBY = T.LOKASI[1], BDG = T.LOKASI[2], HO = T.LOKASI[3];
+  // Lokasi karyawan contoh dipilih berdasarkan nama agar tidak bergantung pada urutan daftar T.LOKASI
+  const pick = name => (T.LOKASI.indexOf(name) !== -1 ? name : T.LOKASI[0]);
+  const MKS = pick('MAMU TMT'), SBY = pick('Tigalapankaos Palu'), BDG = pick('MAMU Palopo'), HO = pick('Office');
 
   const USERS = [
-    { nik: '2020001', password: ADMIN_PASSWORD, name: 'Sari Handayani', role: 'admin', jabatan: 'Staff HRD/L&D', divisi: 'HRGA', lokasi: HO, level: L3, joinDate: '2020-02-03', active: true },
+    { nik: '2020001', password: ADMIN_PASSWORD, name: 'Sari Handayani', role: 'admin', jabatan: 'Staff HRD/L&D', posisi: 'Admin HRD/L&D', divisi: 'HRGA', lokasi: HO, level: L3, joinDate: '2020-02-03', active: true },
     U('2024101', 'Rina Wulandari', 'Store Staff', MKS, L1, '2024-03-04'),
     U('2022201', 'Bima Saputra', 'Store Leader (SH/ASH)', MKS, L2, '2022-08-15'),
-    U('2021301', 'Dewi Kartika', 'Commersial Leader', SBY, L3, '2021-05-10'),
+    U('2021301', 'Dewi Kartika', 'Commercial Leader', SBY, L3, '2021-05-10'),
     U('2024102', 'Agus Firmansyah', 'Store Staff', SBY, L1, '2024-04-22'),
     U('2024103', 'Lestari Ayu', 'Store Staff', BDG, L1, '2024-06-17'),
     U('2023104', 'Fajar Nugroho', 'Store Staff', MKS, L1, '2023-02-06'),
@@ -669,9 +675,9 @@ Hubungi **112**, nomor darurat nasional, bila keadaan membutuhkan bantuan darura
     U('2025107', 'Citra Pramesti', 'Store Staff', MKS, L1, '2025-02-10'),
     U('2022202', 'Hendra Wijaya', 'Store Leader (SH/ASH)', SBY, L2, '2022-01-24'),
     U('2023203', 'Putri Amelia', 'Store Leader (SH/ASH)', BDG, L2, '2023-07-03'),
-    U('2021302', 'Rudi Hartono', 'Commersial Leader', BDG, L3, '2021-10-18'),
-    U('2022303', 'Nadia Safitri', 'Commersial Leader', MKS, L3, '2022-04-12'),
-    U('2023401', 'Yogi Permana', 'Office Staff', HO, L1, '2023-05-08', 'Finance, Acc & Tax')
+    U('2021302', 'Rudi Hartono', 'Commercial Leader', BDG, L3, '2021-10-18'),
+    U('2022303', 'Nadia Safitri', 'Commercial Leader', MKS, L3, '2022-04-12'),
+    U('2023401', 'Yogi Permana', 'Office Staff', HO, L1, '2023-05-08', 'Finance, Acc & Tax', 'Staff Finance')
   ];
 
   // Rencana progres dummy: done = materi lulus, reading = sedang dibaca, failed = materi selesai dibaca namun kuis belum lulus
@@ -720,7 +726,7 @@ Hubungi **112**, nomor darurat nasional, bila keadaan membutuhkan bantuan darura
       quizzes[src.id] = { passScore: null, maxAttempts: 3, questions: questions };
       courses.push({
         id: src.id, cat: src.cat, title: src.title, desc: src.desc, dur: src.dur,
-        roles: src.roles.slice(), wajib: src.wajib.slice(), order: src.order,
+        roles: src.roles.slice(), depts: (src.depts || []).slice(), wajib: src.wajib.slice(), order: src.order,
         addedAt: iso(now - src.addedDays * DAY), draft: !!src.draft, video: src.video || '',
         sections: src.sections.map(s => ({ title: s.title, body: s.body }))
       });
@@ -733,7 +739,7 @@ Hubungi **112**, nomor darurat nasional, bila keadaan membutuhkan bantuan darura
     users.forEach(u => {
       const plan = PLAN[u.nik];
       if (!plan) return;
-      const assigned = sorted.filter(c => c.roles.indexOf(u.jabatan) !== -1);
+      const assigned = sorted.filter(c => c.roles.indexOf(u.jabatan) !== -1 && (!c.depts.length || c.depts.indexOf(u.divisi) !== -1));
       const prog = {};
       const done = Math.min(plan.done, assigned.length);
       const log = (cid, type, t) => activity.push({ nik: u.nik, cid: cid, type: type, at: iso(t) });
@@ -792,14 +798,14 @@ Hubungi **112**, nomor darurat nasional, bila keadaan membutuhkan bantuan darura
 
     return {
       users: users, courses: courses, quizzes: quizzes, progress: progress, activity: activity,
-      ann: ann, settings: { passScore: 80, defaultAttempts: 3 }
+      ann: ann, master: { jabatan: T.JABATAN.slice(), divisi: T.DIVISI.slice(), lokasi: T.LOKASI.slice() }, settings: { passScore: 80, defaultAttempts: 3 }
     };
   };
 
   T.DEMO_ACCOUNTS = [
     { label: 'Store Staff', nik: '2024101', password: DEMO_PASSWORD },
     { label: 'Store Leader (SH/ASH)', nik: '2022201', password: DEMO_PASSWORD },
-    { label: 'Commersial Leader', nik: '2021301', password: DEMO_PASSWORD },
+    { label: 'Commercial Leader', nik: '2021301', password: DEMO_PASSWORD },
     { label: 'Admin HRD/L&D', nik: '2020001', password: ADMIN_PASSWORD }
   ];
 })(window.TLC = window.TLC || {});

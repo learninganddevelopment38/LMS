@@ -19,6 +19,7 @@
     { href: '#/admin/quizzes', label: 'Manajemen Kuis', ic: 'quiz', key: 'admin:quizzes' },
     { href: '#/admin/monitoring', label: 'Monitoring', ic: 'chart', key: 'admin:monitoring' },
     { href: '#/admin/reports', label: 'Laporan', ic: 'file', key: 'admin:reports' },
+    { href: '#/admin/master', label: 'Data Master', ic: 'settings', key: 'admin:master' },
     { href: '#/profile', label: 'Profil', ic: 'user', key: 'profile' }
   ];
 
@@ -104,7 +105,10 @@
   };
 
   window.addEventListener('hashchange', render);
-  db.init();
-  if (!location.hash) location.hash = db.currentUser() ? (db.currentUser().role === 'admin' ? '#/admin' : '#/dashboard') : '#/login';
-  render();
+  const start = function () {
+    if (!location.hash) location.hash = db.currentUser() ? (db.currentUser().role === 'admin' ? '#/admin' : '#/dashboard') : '#/login';
+    render();
+  };
+  if (T.REMOTE) app.innerHTML = '<p class="boot-loading" role="status">Memuat data...</p>';
+  Promise.resolve(db.init()).then(start, start);
 })(window.TLC = window.TLC || {});

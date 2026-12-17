@@ -7,11 +7,11 @@
 (function (T) {
   'use strict';
 
-  const SEED_VERSION = '2';
+  const SEED_VERSION = '4';
   const K = {
     users: 'tlc_users', courses: 'tlc_courses', quizzes: 'tlc_quizzes', progress: 'tlc_progress',
-    settings: 'tlc_settings', ann: 'tlc_announcements', activity: 'tlc_activity',
-    session: 'tlc_session', seed: 'tlc_seed_version'
+    settings: 'tlc_settings', master: 'tlc_master', ann: 'tlc_announcements', activity: 'tlc_activity',
+    session: 'tlc_session', seed: 'tlc_seed_version', token: 'tlc_token'
   };
 
   // Fallback in-memory jika localStorage tidak tersedia (mis. mode privat tertentu)
@@ -31,38 +31,161 @@
     }
   })();
 
+  // Mode server: aktif bila js/config.js berisi URL dan kunci Supabase. Bila kosong, memakai localStorage (prototype).
+  const CFG = T.CONFIG || {};
+  const REMOTE = !!(CFG.supabaseUrl && CFG.supabaseAnonKey);
+  T.REMOTE = REMOTE;
   const S = {};
   const read = (k, fb) => { try { const v = LS.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } };
   const write = (k, v) => { try { LS.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('Gagal menyimpan', k, e); } };
-  const persist = name => write(K[name], S[name]);
+  const persist = name => { if (REMOTE) scheduleFlush(); else write(K[name], S[name]); };
 
   const catIndex = id => Math.max(0, T.CATEGORIES.findIndex(c => c.id === id));
   const DB = {};
   T.db = DB;
+
+  /* ---------- Sinkronisasi ke server (Supabase) ---------- */
+  const DOCS = ['courses', 'quizzes', 'settings', 'ann', 'master'];
+  const R = { me: null, snap: { docs: {}, users: {}, progress: {} }, pw: {}, renames: [], timer: null, busy: false, again: false, failed: false, busyP: null };
+  const token = () => LS.getItem(K.token);
+  const isAdmin = () => { const u = R.me && S.users.find(x => x.nik === R.me); return !!u && u.role === 'admin'; };
+  const userCopy = u => { const c = Object.assign({}, u); delete c.password; return c; };
+  const progJSON = nik => JSON.stringify({ progress: S.progress[nik] || {}, activity: S.activity.filter(a => a.nik === nik) });
+  const defaultMaster = () => ({ jabatan: T.JABATAN.slice(), divisi: T.DIVISI.slice(), lokasi: T.LOKASI.slice() });
+
+  function rpc(fn, args, keepalive) {
+    const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseAnonKey };
+    if (/^eyJ/.test(CFG.supabaseAnonKey)) headers.Authorization = 'Bearer ' + CFG.supabaseAnonKey;
+    return fetch(String(CFG.supabaseUrl).replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
+      method: 'POST', headers: headers, body: JSON.stringify(args), keepalive: !!keepalive
+    }).then(res => res.json().catch(() => ({})).then(body => {
+      if (!res.ok) { const e = new Error((body && body.message) || ('HTTP ' + res.status)); e.code = body && body.message; throw e; }
+      return body;
+    }));
+  }
+  function resetState() {
+    S.users = []; S.courses = []; S.quizzes = {}; S.progress = {}; S.activity = []; S.ann = [];
+    S.settings = { passScore: 80, defaultAttempts: 3 }; S.master = defaultMaster();
+    R.me = null; R.pw = {}; R.renames = []; R.snap = { docs: {}, users: {}, progress: {} };
+    syncLevels();
+  }
+  function applyLoad(d) {
+    const docs = d.docs || {};
+    S.users = d.users || [];
+    S.courses = docs.courses || []; S.quizzes = docs.quizzes || {};
+    S.settings = docs.settings || { passScore: 80, defaultAttempts: 3 };
+    S.ann = docs.ann || [];
+    S.master = Object.assign(defaultMaster(), docs.master || {});
+    S.progress = d.progress || {};
+    S.activity = (d.activity || []).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3000);
+    R.me = d.me; R.pw = {}; R.renames = [];
+    // Snapshot = kondisi di server; perubahan berikutnya dikirim sebagai selisih
+    R.snap = { docs: {}, users: {}, progress: {} };
+    DOCS.forEach(k => { R.snap.docs[k] = docs[k] === undefined ? undefined : JSON.stringify(docs[k]); });
+    S.users.forEach(u => { R.snap.users[u.nik] = JSON.stringify(userCopy(u)); R.snap.progress[u.nik] = progJSON(u.nik); });
+    if (isAdmin() && !docs.courses) { // pertama kali: admin memuat materi awal ke database
+      const seed = T.buildSeed();
+      S.courses = seed.courses; S.quizzes = seed.quizzes; S.settings = seed.settings; S.ann = seed.ann; S.master = seed.master;
+    }
+    syncLevels();
+    if (isAdmin()) scheduleFlush();
+  }
+  function sessionExpired() {
+    LS.removeItem(K.token); resetState();
+    T.toast('Sesi berakhir. Silakan login kembali.', 'info');
+    location.hash = '#/login';
+  }
+  function buildPayload() {
+    const admin = isAdmin(), p = {}, sent = { docs: {}, users: {}, progress: {} };
+    if (admin) {
+      DOCS.forEach(k => { const j = JSON.stringify(S[k]); if (j !== R.snap.docs[k]) { (p.docs = p.docs || {})[k] = S[k]; sent.docs[k] = j; } });
+      S.users.forEach(u => {
+        const c = userCopy(u), j = JSON.stringify(c);
+        if (j !== R.snap.users[u.nik] || R.pw[u.nik]) { (p.users = p.users || {})[u.nik] = { data: c, password: R.pw[u.nik] || null }; sent.users[u.nik] = j; }
+      });
+      const gone = Object.keys(R.snap.users).filter(n => !S.users.some(u => u.nik === n));
+      if (gone.length) p.deleteUsers = gone;
+      if (R.renames.length) p.renames = R.renames.slice();
+    }
+    (admin ? S.users.map(u => u.nik) : [R.me]).forEach(n => {
+      const j = progJSON(n);
+      if (j !== R.snap.progress[n]) { (p.progress = p.progress || {})[n] = { progress: S.progress[n] || {}, activity: S.activity.filter(a => a.nik === n) }; sent.progress[n] = j; }
+    });
+    return { p: p, sent: sent };
+  }
+  function scheduleFlush() { if (!REMOTE) return; clearTimeout(R.timer); R.timer = setTimeout(() => flush(), 400); }
+  function flush(keepalive, tok) {
+    tok = tok || token();
+    if (!REMOTE || !tok || !R.me) return Promise.resolve();
+    if (R.busy) { R.again = true; return R.busyP; }
+    const b = buildPayload(), nRen = b.p.renames ? b.p.renames.length : 0;
+    if (!Object.keys(b.p).length) return Promise.resolve();
+    R.busy = true;
+    R.busyP = rpc('tlc_sync', { p_token: tok, p_payload: b.p }, keepalive).then(function () {
+      Object.keys(b.sent.docs).forEach(k => { R.snap.docs[k] = b.sent.docs[k]; });
+      Object.keys(b.sent.users).forEach(n => { R.snap.users[n] = b.sent.users[n]; delete R.pw[n]; });
+      Object.keys(b.sent.progress).forEach(n => { R.snap.progress[n] = b.sent.progress[n]; });
+      (b.p.deleteUsers || []).forEach(n => { delete R.snap.users[n]; delete R.snap.progress[n]; });
+      R.renames.splice(0, nRen);
+      R.failed = false;
+    }).catch(function (e) {
+      if (e.code === 'unauthorized') { sessionExpired(); return; }
+      if (!R.failed) T.toast('Gagal menyimpan ke server: ' + (e.message || 'periksa koneksi internet') + '. Akan dicoba lagi otomatis.', 'error');
+      R.failed = true;
+      clearTimeout(R.timer); R.timer = setTimeout(() => flush(), 8000);
+    }).then(function () { R.busy = false; if (R.again) { R.again = false; scheduleFlush(); } });
+    return R.busyP;
+  }
+  DB_flushOnLeave();
+  function DB_flushOnLeave() {
+    if (!REMOTE || typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+    window.addEventListener('pagehide', () => flush(true));
+  }
+  function remoteInit() {
+    resetState();
+    const t = token();
+    if (!t) return Promise.resolve();
+    return rpc('tlc_load', { p_token: t }).then(applyLoad).catch(function (e) {
+      if (e.code === 'unauthorized') LS.removeItem(K.token);
+      else T.bootError = 'Tidak dapat terhubung ke server. Periksa koneksi internet lalu muat ulang halaman.';
+    });
+  }
 
   /* ---------- Inisialisasi ---------- */
   function seedAll() {
     const seed = T.buildSeed();
     Object.keys(seed).forEach(k => { S[k] = seed[k]; persist(k); });
     LS.setItem(K.seed, SEED_VERSION);
+    syncLevels();
+  }
+  // T.JABATAN (Level Posisi) mengikuti Data Master; array diubah di tempat agar semua halaman memakai daftar terbaru
+  function syncLevels() {
+    const list = (S.master && S.master.jabatan) || T.JABATAN.slice();
+    T.JABATAN.length = 0; list.forEach(j => T.JABATAN.push(j));
+    T.JABATAN_ALL.length = 0; list.concat([T.ADMIN_LEVEL]).forEach(j => T.JABATAN_ALL.push(j));
   }
   DB.init = function () {
+    if (REMOTE) return remoteInit();
     const ver = LS.getItem(K.seed);
-    if (ver !== SEED_VERSION && ver !== '1') { seedAll(); return; }
-    ['users', 'courses', 'quizzes', 'progress', 'settings', 'ann', 'activity'].forEach(k => {
+    if (ver !== SEED_VERSION) { seedAll(); return; } // versi data berubah: muat ulang data awal
+    ['users', 'courses', 'quizzes', 'progress', 'settings', 'ann', 'activity', 'master'].forEach(k => {
       S[k] = read(K[k], null);
     });
     if (!S.users || !S.courses || !S.quizzes || !S.progress || !S.settings) seedAll();
+    if (!S.master || !S.master.divisi || !S.master.lokasi) { S.master = { divisi: T.DIVISI.slice(), lokasi: T.LOKASI.slice() }; persist('master'); }
+    if (!S.master.jabatan) { // migrasi: daftar Level Posisi baru (tambah Supervisor dan Manager pada materi untuk semua level)
+      S.master.jabatan = T.JABATAN.slice(); persist('master');
+      const extra = T.JABATAN.filter(j => T.JABATAN_BASE.indexOf(j) === -1);
+      S.courses.forEach(c => { if (T.JABATAN_BASE.every(j => (c.roles || []).indexOf(j) !== -1)) c.roles = c.roles.concat(extra); });
+      persist('courses');
+    }
+    syncLevels();
     if (!S.ann) S.ann = [];
     if (!S.activity) S.activity = [];
-    // Migrasi v1 -> v2 tanpa menghapus data: pasang video contoh pada satu materi
-    if (ver === '1') {
-      const demo = S.courses.find(x => x.id === 's6');
-      if (demo && !demo.video) { demo.video = T.DEMO_VIDEO; persist('courses'); }
-      LS.setItem(K.seed, SEED_VERSION);
-    }
   };
   DB.reset = function () {
+    if (REMOTE) return; // data server tidak boleh direset dari peramban
     LS.removeItem(K.session);
     seedAll();
   };
@@ -76,6 +199,18 @@
   DB.userByNik = nik => S.users.find(u => u.nik === String(nik).trim());
   DB.employees = () => S.users.filter(u => u.role === 'karyawan');
   DB.activeEmployees = () => S.users.filter(u => u.role === 'karyawan' && u.active);
+  // Mode server: password tidak disimpan di data pengguna; dikirim sekali saat sinkronisasi, lalu di-hash di server
+  function remoteUserHook(user, data, originalNik) {
+    const nik = user.nik;
+    delete user.password;
+    if (data.password) R.pw[nik] = String(data.password);
+    if (originalNik && nik !== originalNik) {
+      R.renames.push({ from: originalNik, to: nik });
+      if (R.pw[originalNik]) { R.pw[nik] = R.pw[nik] || R.pw[originalNik]; delete R.pw[originalNik]; }
+      R.snap.users[nik] = R.snap.users[originalNik]; delete R.snap.users[originalNik];
+      R.snap.progress[nik] = R.snap.progress[originalNik]; delete R.snap.progress[originalNik];
+    }
+  }
   DB.saveUser = function (data, originalNik) {
     // Pembaruan parsial (mis. hanya { active }) tidak boleh mengubah NIK
     const nik = data.nik != null ? String(data.nik).trim() : (originalNik || '');
@@ -86,6 +221,7 @@
       const old = S.users[idx];
       const next = Object.assign({}, old, data, { nik: nik, password: data.password ? data.password : old.password });
       S.users[idx] = next;
+      if (REMOTE) remoteUserHook(next, data, originalNik);
       if (nik !== originalNik) {
         if (S.progress[originalNik]) { S.progress[nik] = S.progress[originalNik]; delete S.progress[originalNik]; }
         S.activity.forEach(a => { if (a.nik === originalNik) a.nik = nik; });
@@ -96,6 +232,7 @@
     } else {
       if (DB.userByNik(nik)) return { ok: false, error: 'NIK sudah terdaftar.' };
       S.users.push(Object.assign({ active: true }, data, { nik: nik }));
+      if (REMOTE) remoteUserHook(S.users[S.users.length - 1], data, null);
     }
     persist('users');
     return { ok: true };
@@ -109,21 +246,44 @@
 
   /* ---------- Autentikasi ---------- */
   DB.login = function (nik, password) {
+    if (REMOTE) {
+      return rpc('tlc_login', { p_nik: String(nik || '').trim(), p_password: String(password || '') }).then(function (r) {
+        if (!r.ok) return r;
+        LS.setItem(K.token, r.token);
+        return remoteInit().then(() => (DB.currentUser() ? { ok: true, user: DB.currentUser() } : { ok: false, error: T.bootError || 'Gagal memuat data.' }));
+      }).catch(() => ({ ok: false, error: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.' }));
+    }
     nik = String(nik || '').trim();
     const u = DB.userByNik(nik);
-    if (!u || u.password !== password) return { ok: false, error: 'NIK atau password salah.' };
+    password = String(password || '');
+    if (!u || (u.password !== password && u.password !== password.trim())) return { ok: false, error: 'NIK atau password salah.' };
     if (!u.active) return { ok: false, error: 'Akun Anda nonaktif. Silakan hubungi tim HRD/L&D.' };
     write(K.session, { nik: u.nik });
     return { ok: true, user: u };
   };
-  DB.logout = function () { LS.removeItem(K.session); };
+  DB.logout = function () {
+    if (REMOTE) {
+      const t = token();
+      LS.removeItem(K.token);
+      const done = t ? flush(true, t) : Promise.resolve();
+      Promise.resolve(done).then(() => { if (t) rpc('tlc_logout', { p_token: t }).catch(() => {}); });
+      resetState();
+      return;
+    }
+    LS.removeItem(K.session);
+  };
   DB.currentUser = function () {
+    if (REMOTE) return (R.me && S.users.find(u => u.nik === R.me && u.active !== false)) || null;
     const s = read(K.session, null);
     if (!s) return null;
     const u = DB.userByNik(s.nik);
     return u && u.active ? u : null;
   };
   DB.changePassword = function (nik, oldPw, newPw) {
+    if (REMOTE) {
+      return rpc('tlc_change_password', { p_token: token(), p_old: oldPw, p_new: newPw })
+        .catch(e => (e.code === 'unauthorized' ? { ok: false, error: 'Sesi berakhir. Silakan login kembali.' } : { ok: false, error: 'Tidak dapat terhubung ke server.' }));
+    }
     const u = DB.userByNik(nik);
     if (!u) return { ok: false, error: 'Akun tidak ditemukan.' };
     if (u.password !== oldPw) return { ok: false, error: 'Password lama tidak sesuai.' };
@@ -131,6 +291,59 @@
     if (newPw === oldPw) return { ok: false, error: 'Password baru harus berbeda dari password lama.' };
     u.password = newPw;
     persist('users');
+    return { ok: true };
+  };
+
+  /* ---------- Data master: Departemen/Divisi & Penempatan ---------- */
+  const MFIELD = { jabatan: 'jabatan', divisi: 'divisi', lokasi: 'lokasi' };
+  const MLABEL = { jabatan: 'Level posisi', divisi: 'Departemen', lokasi: 'Penempatan' };
+  const afterMaster = kind => { if (kind === 'jabatan') syncLevels(); };
+  DB.master = kind => (S.master[kind] || []).slice();
+  DB.masterUsage = (kind, name) => S.users.filter(u => u[MFIELD[kind]] === name).length;
+  const mDup = (kind, name, except) => S.master[kind].some(x => x !== except && x.toLowerCase() === name.toLowerCase());
+  DB.masterAdd = function (kind, name) {
+    name = String(name || '').trim();
+    if (kind === 'jabatan' && name.toLowerCase() === T.ADMIN_LEVEL.toLowerCase()) return { ok: false, error: 'Nama ini dicadangkan untuk akun admin.' };
+    if (!name) return { ok: false, error: MLABEL[kind] + ' tidak boleh kosong.' };
+    if (mDup(kind, name)) return { ok: false, error: MLABEL[kind] + ' "' + name + '" sudah ada.' };
+    S.master[kind].push(name); afterMaster(kind); persist('master');
+    return { ok: true };
+  };
+  // Ubah nama: karyawan (dan target materi untuk departemen) ikut diperbarui
+  DB.masterRename = function (kind, oldName, name) {
+    name = String(name || '').trim();
+    if (!name) return { ok: false, error: MLABEL[kind] + ' tidak boleh kosong.' };
+    if (mDup(kind, name, oldName)) return { ok: false, error: MLABEL[kind] + ' "' + name + '" sudah ada.' };
+    const i = S.master[kind].indexOf(oldName);
+    if (i < 0) return { ok: false, error: 'Data tidak ditemukan.' };
+    S.master[kind][i] = name;
+    S.users.forEach(u => { if (u[MFIELD[kind]] === oldName) u[MFIELD[kind]] = name; });
+    if (kind === 'divisi') S.courses.forEach(c => { c.depts = (c.depts || []).map(d => (d === oldName ? name : d)); });
+    if (kind === 'jabatan') S.courses.forEach(c => {
+      c.roles = (c.roles || []).map(d => (d === oldName ? name : d));
+      c.wajib = (c.wajib || []).map(d => (d === oldName ? name : d));
+    });
+    afterMaster(kind);
+    persist('master'); persist('users'); persist('courses');
+    return { ok: true };
+  };
+  // Hapus hanya jika tidak dipakai karyawan, agar data karyawan tidak kehilangan departemen/penempatan
+  DB.masterDelete = function (kind, name) {
+    const n = DB.masterUsage(kind, name);
+    if (n) return { ok: false, error: MLABEL[kind] + ' "' + name + '" masih dipakai ' + n + ' akun. Pindahkan karyawan tersebut terlebih dahulu.' };
+    S.master[kind] = S.master[kind].filter(x => x !== name);
+    if (kind === 'divisi') {
+      S.courses.forEach(c => {
+        if ((c.depts || []).indexOf(name) !== -1) c.depts = c.depts.filter(d => d !== name);
+      });
+      persist('courses');
+    }
+    if (kind === 'jabatan') {
+      S.courses.forEach(c => { c.roles = (c.roles || []).filter(r => r !== name); c.wajib = (c.wajib || []).filter(r => r !== name); });
+      persist('courses');
+    }
+    afterMaster(kind);
+    persist('master');
     return { ok: true };
   };
 
@@ -172,7 +385,10 @@
     const tmp = same[i].order; same[i].order = same[j].order; same[j].order = tmp;
     persist('courses');
   };
-  DB.assigned = user => DB.courses().filter(c => (c.roles || []).indexOf(user.jabatan) !== -1);
+  // Materi untuk karyawan: level posisi cocok DAN (departemen cocok atau materi untuk semua departemen)
+  DB.courseFits = (course, jabatan, divisi) =>
+    (course.roles || []).indexOf(jabatan) !== -1 && (!(course.depts || []).length || course.depts.indexOf(divisi) !== -1);
+  DB.assigned = user => DB.courses().filter(c => DB.courseFits(c, user.jabatan, user.divisi));
   DB.isRequired = (user, course) => (course.wajib || []).indexOf(user.jabatan) !== -1;
 
   /* ---------- Kuis ---------- */

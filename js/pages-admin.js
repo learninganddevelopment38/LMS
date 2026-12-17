@@ -9,15 +9,11 @@
   const opts = (list, cur, allLabel) =>
     (allLabel != null ? '<option value="">' + esc(allLabel) + '</option>' : '') +
     list.map(v => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
-  // Daftar lokasi/divisi = daftar bawaan + nilai yang sudah dipakai karyawan (agar yang ditambah lewat form ikut muncul di filter)
-  const uniq = list => Array.from(new Set(list.filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id'));
-  const lokasiList = () => uniq(T.LOKASI.concat(db.users().map(u => u.lokasi)));
-  const divisiList = () => uniq(T.DIVISI.concat(db.users().map(u => u.divisi)));
-  const NEW = '__new__';
-  // Dropdown dengan opsi "Tambah baru": nilai baru diketik pada kolom di bawahnya
-  const selectNew = (id, list, cur, label) =>
-    '<select id="' + id + '">' + opts(list, cur) + '<option value="' + NEW + '">+ Tambah ' + label + ' baru...</option></select>' +
-    '<input id="' + id + '-new" type="text" maxlength="80" placeholder="Nama ' + label + ' baru" aria-label="Nama ' + label + ' baru" hidden style="margin-top:8px" />';
+  // Daftar Departemen/Divisi dan Penempatan berasal dari Data Master (dikelola admin)
+  const lokasiList = () => db.master('lokasi');
+  const divisiList = () => db.master('divisi');
+  // Pastikan nilai yang sudah tersimpan tetap muncul di dropdown
+  const uniq0 = (list, cur) => (cur && list.indexOf(cur) === -1 ? list.concat(cur) : list);
   const field = (label, id, control, hint) =>
     '<div class="field"><label for="' + id + '">' + label + '</label>' + control + (hint ? '<small>' + hint + '</small>' : '') + '</div>';
 
@@ -67,8 +63,8 @@
       T.statCard('chart', 'Persentase Penyelesaian', g.completion + '%', '', T.progressBar(g.completion)) + '</section>' +
 
       '<div class="grid-2">' +
-      '<section class="card"><div class="card-head"><h2>Progres per Jabatan</h2></div>' + barRows(groupStats(u => u.jabatan)) + '</section>' +
-      '<section class="card"><div class="card-head"><h2>Progres per Lokasi Kerja</h2></div>' + barRows(groupStats(u => u.lokasi)) + '</section></div>' +
+      '<section class="card"><div class="card-head"><h2>Progres per Level Posisi</h2></div>' + barRows(groupStats(u => u.jabatan)) + '</section>' +
+      '<section class="card"><div class="card-head"><h2>Progres per Penempatan</h2></div>' + barRows(groupStats(u => u.lokasi)) + '</section></div>' +
 
       '<div class="grid-2">' +
       '<section class="card"><div class="card-head"><h2>Distribusi Status Materi</h2></div><div class="stack-bar" role="img" aria-label="Distribusi status materi">' +
@@ -113,18 +109,19 @@
   /* ======================================================================
      MANAJEMEN KARYAWAN
      ====================================================================== */
-  const empState = { q: '', jab: '', lok: '', st: '' };
+  const empState = { q: '', jab: '', div: '', lok: '', st: '' };
 
   function adminEmployees(ctx) {
     const me = ctx.user;
     const html =
-      '<div class="page-head"><div><h1>Manajemen Karyawan</h1><p class="muted">Tambah, ubah, dan atur akun karyawan, jabatan, level pembelajaran, dan lokasi kerja.</p></div>' +
+      '<div class="page-head"><div><h1>Manajemen Karyawan</h1><p class="muted">Tambah, ubah, dan atur akun karyawan: posisi, level posisi, departemen, penempatan, dan tanggal bergabung.</p></div>' +
       '<button type="button" class="btn btn-primary" id="addEmp">' + icon('plus', 16) + ' Tambah Karyawan</button></div>' +
       '<div class="toolbar card"><div class="search-box">' + icon('search', 18) + '<input id="eQ" type="search" placeholder="Cari NIK atau nama..." aria-label="Cari karyawan" value="' + esc(empState.q) + '" /></div>' +
-      '<select id="eJab" aria-label="Filter jabatan">' + opts(T.JABATAN_ALL, empState.jab, 'Semua Jabatan') + '</select>' +
-      '<select id="eLok" aria-label="Filter lokasi">' + opts(lokasiList(), empState.lok, 'Semua Lokasi') + '</select>' +
+      '<select id="eJab" aria-label="Filter level posisi">' + opts(T.JABATAN_ALL, empState.jab, 'Semua Level Posisi') + '</select>' +
+      '<select id="eDiv" aria-label="Filter departemen">' + opts(divisiList(), empState.div, 'Semua Departemen') + '</select>' +
+      '<select id="eLok" aria-label="Filter penempatan">' + opts(lokasiList(), empState.lok, 'Semua Penempatan') + '</select>' +
       '<select id="eSt" aria-label="Filter status akun"><option value="">Semua Status</option><option value="aktif"' + (empState.st === 'aktif' ? ' selected' : '') + '>Aktif</option><option value="nonaktif"' + (empState.st === 'nonaktif' ? ' selected' : '') + '>Nonaktif</option></select></div>' +
-      '<div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>NIK</th><th>Nama</th><th>Jabatan</th><th>Lokasi</th><th>Level</th><th>Hak Akses</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead><tbody id="eBody"></tbody></table></div><p class="result-count" id="eCount"></p></div>';
+      '<div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>NIK</th><th>Nama</th><th>Posisi</th><th>Departemen</th><th>Penempatan</th><th>Bergabung / Lama Bekerja</th><th>Hak Akses</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead><tbody id="eBody"></tbody></table></div><p class="result-count" id="eCount"></p></div>';
 
     return {
       title: 'Manajemen Karyawan', html: html,
@@ -136,18 +133,19 @@
           const all = db.users();
           const rows = all.filter(u =>
             (!q || (u.nik + ' ' + u.name).toLowerCase().indexOf(q) !== -1) &&
-            (!empState.jab || u.jabatan === empState.jab) && (!empState.lok || u.lokasi === empState.lok) &&
+            (!empState.jab || u.jabatan === empState.jab) && (!empState.div || u.divisi === empState.div) && (!empState.lok || u.lokasi === empState.lok) &&
             (!empState.st || (empState.st === 'aktif') === !!u.active));
           body.innerHTML = rows.length ? rows.map(u =>
-            '<tr class="' + (u.active ? '' : 'row-off') + '"><td data-label="NIK">' + esc(u.nik) + '</td><td data-label="Nama"><strong>' + esc(u.name) + '</strong></td><td data-label="Jabatan">' + esc(u.jabatan) + '</td>' +
-            '<td data-label="Lokasi">' + esc(u.lokasi) + '</td><td data-label="Level">' + esc(u.level) + '</td>' +
+            '<tr class="' + (u.active ? '' : 'row-off') + '"><td data-label="NIK">' + esc(u.nik) + '</td><td data-label="Nama"><strong>' + esc(u.name) + '</strong></td><td data-label="Posisi">' + esc(u.posisi || u.jabatan) + '<span class="muted-sm block">' + esc(u.jabatan) + '</span></td>' +
+            '<td data-label="Departemen">' + esc(u.divisi) + '</td><td data-label="Penempatan">' + esc(u.lokasi) + '</td>' +
+            '<td data-label="Bergabung">' + esc(T.fmtDate(u.joinDate)) + '<span class="muted-sm block">' + esc(T.tenure(u.joinDate)) + '</span></td>' +
             '<td data-label="Hak Akses">' + T.badge(u.role === 'admin' ? 'Admin HRD/L&D' : 'Karyawan', u.role === 'admin' ? 'badge-orange' : 'badge-gray') + '</td>' +
             '<td data-label="Status">' + T.badge(u.active ? 'Aktif' : 'Nonaktif', u.active ? 'badge-green' : 'badge-red') + '</td>' +
             '<td class="actions-col"><div class="row-actions">' +
             '<button type="button" class="icon-btn" data-edit="' + esc(u.nik) + '" aria-label="Edit ' + esc(u.name) + '" title="Edit">' + icon('edit', 18) + '</button>' +
             '<button type="button" class="icon-btn" data-toggle="' + esc(u.nik) + '" aria-label="' + (u.active ? 'Nonaktifkan' : 'Aktifkan') + ' ' + esc(u.name) + '" title="' + (u.active ? 'Nonaktifkan' : 'Aktifkan') + '">' + icon(u.active ? 'lock' : 'checkCircle', 18) + '</button>' +
             '<button type="button" class="icon-btn danger" data-del="' + esc(u.nik) + '" aria-label="Hapus ' + esc(u.name) + '" title="Hapus">' + icon('trash', 18) + '</button></div></td></tr>').join('')
-            : '<tr><td colspan="8" class="empty-cell">Tidak ada karyawan yang sesuai.</td></tr>';
+            : '<tr><td colspan="9" class="empty-cell">Tidak ada karyawan yang sesuai.</td></tr>';
           count.textContent = rows.length + ' dari ' + all.length + ' akun ditampilkan';
         }
 
@@ -155,7 +153,7 @@
 
         function openForm(nik) {
           const e = nik ? db.userByNik(nik) : null;
-          const v = e || { nik: '', name: '', role: 'karyawan', jabatan: 'Staff Toko', divisi: T.DIVISI[0], lokasi: T.LOKASI[0], level: T.LEVELS[0], joinDate: T.todayISO(), active: true };
+          const v = e || { nik: '', name: '', role: 'karyawan', posisi: '', jabatan: T.JABATAN[0], divisi: divisiList()[0] || '', lokasi: lokasiList()[0] || '', level: T.LEVELS[0], joinDate: T.todayISO(), active: true };
           const self = e && e.nik === me.nik;
           const body =
             '<form id="empForm" novalidate class="form-grid">' +
@@ -163,11 +161,12 @@
             field('Nama Lengkap <span class="req">*</span>', 'e-name', '<input id="e-name" type="text" value="' + esc(v.name) + '" maxlength="80" />') +
             field('Password' + (e ? '' : ' <span class="req">*</span>'), 'e-pw', '<input id="e-pw" type="text" autocomplete="off" placeholder="' + (e ? 'Kosongkan jika tidak diubah' : 'Minimal 6 karakter') + '" />', 'Password hanya disimpan lokal pada prototype ini.') +
             field('Hak Akses', 'e-role', '<select id="e-role"' + (self ? ' disabled' : '') + '><option value="karyawan"' + (v.role === 'karyawan' ? ' selected' : '') + '>Karyawan</option><option value="admin"' + (v.role === 'admin' ? ' selected' : '') + '>Admin HRD/L&amp;D</option></select>') +
-            field('Jabatan', 'e-jab', '<select id="e-jab">' + opts(T.JABATAN_ALL, v.jabatan) + '</select>') +
+            field('Posisi <span class="req">*</span>', 'e-pos', '<input id="e-pos" type="text" value="' + esc(v.posisi || '') + '" maxlength="80" placeholder="Ketik posisi, mis. Staff Gudang" autocomplete="off" />', 'Diisi bebas oleh admin.') +
+            field('Level Posisi', 'e-jab', '<select id="e-jab">' + opts(T.JABATAN_ALL, v.jabatan) + '</select>', 'Bersama departemen, menentukan materi yang diterima.') +
+            field('Departemen / Divisi', 'e-div', '<select id="e-div">' + opts(uniq0(divisiList(), v.divisi), v.divisi) + '</select>', 'Daftar dikelola di menu Data Master.') +
+            field('Penempatan', 'e-lok', '<select id="e-lok">' + opts(uniq0(lokasiList(), v.lokasi), v.lokasi) + '</select>', 'Daftar dikelola di menu Data Master.') +
             field('Level Pembelajaran', 'e-level', '<select id="e-level">' + opts(T.LEVELS, v.level) + '</select>') +
-            field('Departemen / Divisi', 'e-div', selectNew('e-div', uniq(divisiList().concat(v.divisi)), v.divisi, 'divisi')) +
-            field('Lokasi Kerja', 'e-lok', selectNew('e-lok', uniq(lokasiList().concat(v.lokasi)), v.lokasi, 'lokasi')) +
-            field('Tanggal Bergabung', 'e-join', '<input id="e-join" type="date" value="' + esc(v.joinDate) + '" />') +
+            field('Tanggal Bergabung <span class="req">*</span>', 'e-join', '<input id="e-join" type="date" value="' + esc(v.joinDate) + '" max="' + T.todayISO() + '" />', 'Lama bekerja: <strong id="e-tenure">' + esc(T.tenure(v.joinDate)) + '</strong>') +
             field('Status Akun', 'e-active', '<select id="e-active"' + (self ? ' disabled' : '') + '><option value="1"' + (v.active ? ' selected' : '') + '>Aktif</option><option value="0"' + (!v.active ? ' selected' : '') + '>Nonaktif</option></select>') +
             '<div id="e-err" class="form-error form-full" role="alert" hidden></div></form>';
           T.modal({
@@ -178,12 +177,10 @@
                 label: 'Simpan', cls: 'btn-primary', onClick: function (h) {
                   const g = id => T.$('#' + id, h.el);
                   const err = T.$('#e-err', h.el);
-                  // Nilai dropdown, atau teks baru bila memilih "Tambah ... baru"
-                  const pick = id => (g(id).value === NEW ? g(id + '-new').value.trim() : g(id).value);
                   const data = {
-                    nik: g('e-nik').value.trim(), name: g('e-name').value.trim(), password: g('e-pw').value.trim(),
+                    nik: g('e-nik').value.trim(), name: g('e-name').value.trim(), posisi: g('e-pos').value.trim(), password: g('e-pw').value.trim(),
                     role: self ? v.role : g('e-role').value, jabatan: g('e-jab').value, level: g('e-level').value,
-                    divisi: pick('e-div'), lokasi: pick('e-lok'), joinDate: g('e-join').value,
+                    divisi: g('e-div').value, lokasi: g('e-lok').value, joinDate: g('e-join').value,
                     active: self ? true : g('e-active').value === '1'
                   };
                   const fail = m => { err.textContent = m; err.hidden = false; return false; };
@@ -192,13 +189,16 @@
                   if (!data.name) return fail('Nama lengkap wajib diisi.');
                   if (!e && data.password.length < 6) return fail('Password awal minimal 6 karakter.');
                   if (e && data.password && data.password.length < 6) return fail('Password baru minimal 6 karakter.');
-                  if (!data.divisi) return fail('Divisi wajib dipilih atau diisi.');
-                  if (!data.lokasi) return fail('Lokasi kerja wajib dipilih atau diisi.');
+                  if (!data.posisi) return fail('Posisi wajib diisi.');
+                  if (!data.divisi) return fail('Departemen wajib dipilih. Tambahkan dulu di menu Data Master jika belum ada.');
+                  if (!data.lokasi) return fail('Penempatan wajib dipilih. Tambahkan dulu di menu Data Master jika belum ada.');
+                  if (!data.joinDate) return fail('Tanggal bergabung wajib diisi.');
+                  if (data.joinDate > T.todayISO()) return fail('Tanggal bergabung tidak boleh di masa depan.');
                   if (e && e.role === 'admin' && e.active && (data.role !== 'admin' || !data.active) && !otherActiveAdmin(e.nik)) return fail('Minimal harus ada satu admin aktif.');
                   const r = db.saveUser(data, e ? e.nik : null);
                   if (!r.ok) return fail(r.error);
-                  T.toast(e ? 'Data karyawan diperbarui.' : 'Karyawan ditambahkan.', 'success');
-                  T.refresh(); // render ulang agar filter lokasi ikut memuat nilai baru
+                  T.toast(e ? 'Data karyawan diperbarui.' : 'Karyawan ditambahkan. Akun ini hanya bisa login di peramban (browser) yang sama selama masih versi prototype.', 'success');
+                  T.refresh();
                 }
               }
             ]
@@ -206,16 +206,15 @@
         }
 
         T.$('#addEmp', root).addEventListener('click', () => openForm(null));
+        // Lama bekerja diperbarui langsung saat tanggal bergabung diubah
         const modalRoot = document.getElementById('modal-root');
-        const onNewChange = function (ev) {
-          const sel = ev.target;
-          if (!sel.matches || !sel.matches('#e-div, #e-lok')) return;
-          const box = document.getElementById(sel.id + '-new');
-          box.hidden = sel.value !== NEW;
-          if (!box.hidden) box.focus();
+        const onJoinInput = function (ev) {
+          if (!ev.target.matches || !ev.target.matches('#e-join')) return;
+          const el = document.getElementById('e-tenure');
+          if (el) el.textContent = T.tenure(ev.target.value);
         };
-        modalRoot.addEventListener('change', onNewChange);
-        T.cleanups.push(function () { modalRoot.removeEventListener('change', onNewChange); });
+        modalRoot.addEventListener('input', onJoinInput);
+        T.cleanups.push(function () { modalRoot.removeEventListener('input', onJoinInput); });
         T.on(root, 'click', '[data-edit]', (e, el) => openForm(el.getAttribute('data-edit')));
         T.on(root, 'click', '[data-toggle]', function (e, el) {
           const u = db.userByNik(el.getAttribute('data-toggle'));
@@ -235,6 +234,7 @@
         });
         T.$('#eQ', root).addEventListener('input', e => { empState.q = e.target.value; render(); });
         T.$('#eJab', root).addEventListener('change', e => { empState.jab = e.target.value; render(); });
+        T.$('#eDiv', root).addEventListener('change', e => { empState.div = e.target.value; render(); });
         T.$('#eLok', root).addEventListener('change', e => { empState.lok = e.target.value; render(); });
         T.$('#eSt', root).addEventListener('change', e => { empState.st = e.target.value; render(); });
         render();
@@ -249,7 +249,7 @@
 
   function adminCourses() {
     const html =
-      '<div class="page-head"><div><h1>Manajemen Materi</h1><p class="muted">Kelola materi, kategori, urutan, dan materi wajib berdasarkan jabatan.</p></div>' +
+      '<div class="page-head"><div><h1>Manajemen Materi</h1><p class="muted">Kelola materi, kategori, urutan, serta target level posisi dan departemen.</p></div>' +
       '<button type="button" class="btn btn-primary" id="addCourse">' + icon('plus', 16) + ' Tambah Materi</button></div>' +
       '<div class="toolbar card"><div class="search-box">' + icon('search', 18) + '<input id="cQ" type="search" placeholder="Cari materi..." aria-label="Cari materi" value="' + esc(courseState.q) + '" /></div>' +
       '<select id="cCat" aria-label="Filter kategori"><option value="">Semua Kategori</option>' + T.CATEGORIES.map(c => '<option value="' + c.id + '"' + (courseState.cat === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>' +
@@ -269,13 +269,14 @@
             const rows = inCat.filter(c => !q || (c.title + ' ' + c.desc).toLowerCase().indexOf(q) !== -1);
             if (!rows.length && (q || courseState.cat)) return '';
             return '<section class="card cat-card"><div class="cat-head"><span class="cat-ic">' + icon(cat.icon, 20) + '</span><h2>' + esc(cat.name) + '</h2><span class="count-pill">' + inCat.length + '</span></div>' +
-              '<div class="table-wrap"><table class="data-table"><thead><tr><th>Urutan</th><th>Judul Materi</th><th>Target Jabatan</th><th>Wajib untuk</th><th class="num">Durasi</th><th class="num">Submateri</th><th class="num">Soal</th><th class="actions-col">Aksi</th></tr></thead><tbody>' +
+              '<div class="table-wrap"><table class="data-table"><thead><tr><th>Urutan</th><th>Judul Materi</th><th>Level Posisi</th><th>Departemen</th><th>Wajib untuk</th><th class="num">Durasi</th><th class="num">Submateri</th><th class="num">Soal</th><th class="actions-col">Aksi</th></tr></thead><tbody>' +
               (rows.length ? rows.map(function (c) {
                 const pos = inCat.findIndex(x => x.id === c.id);
                 return '<tr><td data-label="Urutan"><div class="row-actions"><button type="button" class="icon-btn" data-up="' + c.id + '" aria-label="Naikkan urutan ' + esc(c.title) + '"' + (pos === 0 ? ' disabled' : '') + '>' + icon('arrowUp', 16) + '</button>' +
                   '<button type="button" class="icon-btn" data-down="' + c.id + '" aria-label="Turunkan urutan ' + esc(c.title) + '"' + (pos === inCat.length - 1 ? ' disabled' : '') + '>' + icon('arrowDown', 16) + '</button></div></td>' +
                   '<td data-label="Judul"><strong>' + esc(c.title) + '</strong>' + (c.draft ? ' ' + T.badge('Draf', 'badge-amber') : '') + (c.video && T.videoKind(c.video) ? ' ' + T.badge('Video', 'badge-orange-soft') : '') + '</td>' +
-                  '<td data-label="Target Jabatan"><div class="tag-list">' + (c.roles || []).map(r => '<span class="tag">' + esc(r) + '</span>').join('') + '</div></td>' +
+                  '<td data-label="Level Posisi"><div class="tag-list">' + (c.roles || []).map(r => '<span class="tag">' + esc(r) + '</span>').join('') + '</div></td>' +
+                  '<td data-label="Departemen"><div class="tag-list">' + ((c.depts || []).length ? c.depts.map(r => '<span class="tag">' + esc(r) + '</span>').join('') : '<span class="muted-sm">Semua departemen</span>') + '</div></td>' +
                   '<td data-label="Wajib untuk"><div class="tag-list">' + ((c.wajib || []).length ? c.wajib.map(r => '<span class="tag tag-req">' + esc(r) + '</span>').join('') : '<span class="muted-sm">-</span>') + '</div></td>' +
                   '<td data-label="Durasi" class="num">' + c.dur + ' mnt</td><td data-label="Submateri" class="num">' + c.sections.length + '</td><td data-label="Soal" class="num">' + db.quiz(c.id).questions.length + '</td>' +
                   '<td class="actions-col"><div class="row-actions"><a class="icon-btn" href="#/course/' + c.id + '" title="Pratinjau" aria-label="Pratinjau ' + esc(c.title) + '">' + icon('eye', 18) + '</a>' +
@@ -288,9 +289,10 @@
 
         function openForm(id) {
           const c = id ? db.course(id) : null;
-          const v = c || { title: '', cat: courseState.cat || T.CATEGORIES[0].id, desc: '', dur: 20, roles: T.JABATAN.slice(), wajib: [], video: '', draft: false, sections: [{ title: '', body: '' }] };
+          const v = c || { title: '', cat: courseState.cat || T.CATEGORIES[0].id, desc: '', dur: 20, roles: T.JABATAN.slice(), depts: [], wajib: [], video: '', draft: false, sections: [{ title: '', body: '' }] };
           const secs = v.sections.map(s => ({ title: s.title, body: s.body }));
           const checks = (name, selected) => T.JABATAN.map(j => '<label class="check"><input type="checkbox" data-' + name + ' value="' + esc(j) + '"' + (selected.indexOf(j) !== -1 ? ' checked' : '') + ' /> ' + esc(j) + '</label>').join('');
+          const deptChecks = selected => divisiList().concat((selected || []).filter(d => divisiList().indexOf(d) === -1)).map(d => '<label class="check"><input type="checkbox" data-dept value="' + esc(d) + '"' + (selected.indexOf(d) !== -1 ? ' checked' : '') + ' /> ' + esc(d) + '</label>').join('');
           const body =
             '<form id="courseForm" novalidate class="form-grid">' +
             field('Judul Materi <span class="req">*</span>', 'c-title', '<input id="c-title" type="text" maxlength="120" value="' + esc(v.title) + '" />') +
@@ -298,8 +300,9 @@
             '<div class="field form-full"><label for="c-desc">Deskripsi Singkat <span class="req">*</span></label><textarea id="c-desc" rows="2" maxlength="240">' + esc(v.desc) + '</textarea></div>' +
             field('Estimasi Durasi (menit)', 'c-dur', '<input id="c-dur" type="number" min="1" max="600" value="' + esc(v.dur) + '" />') +
             field('Video Pembelajaran (opsional)', 'c-video', '<input id="c-video" type="text" placeholder="https://www.youtube.com/watch?v=... atau videos/nama-file.mp4" value="' + esc(v.video || '') + '" autocomplete="off" />', 'Jika diisi, video wajib ditonton sampai selesai (tidak bisa dipercepat atau dilompati) sebelum kuis terbuka. Mendukung YouTube dan berkas .mp4 / .webm / .ogg (URL atau path di folder videos/). Mengganti video mengharuskan karyawan menonton ulang.') +
-            '<div class="field"><span class="label">Target Jabatan</span><div class="check-row">' + checks('role', v.roles || []) + '</div></div>' +
-            '<div class="field"><span class="label">Materi Wajib untuk</span><div class="check-row">' + checks('wajib', v.wajib || []) + '</div><small>Hanya berlaku untuk jabatan yang menjadi target.</small></div>' +
+            '<div class="field"><span class="label">Target Level Posisi</span><div class="check-row">' + checks('role', v.roles || []) + '</div></div>' +
+            '<div class="field"><span class="label">Target Departemen</span><div class="check-row">' + deptChecks(v.depts || []) + '</div><small>Kosongkan semua centang = materi untuk seluruh departemen.</small></div>' +
+            '<div class="field"><span class="label">Materi Wajib untuk</span><div class="check-row">' + checks('wajib', v.wajib || []) + '</div><small>Hanya berlaku untuk level posisi yang menjadi target.</small></div>' +
             '<div class="field form-full"><label class="check"><input type="checkbox" id="c-draft"' + (v.draft ? ' checked' : '') + ' /> Tandai sebagai materi draf (menampilkan catatan bahwa isi belum final)</label></div>' +
             '<div class="form-full"><div class="sec-head"><h3>Submateri</h3><button type="button" class="btn btn-secondary btn-sm" id="addSec">' + icon('plus', 15) + ' Tambah Submateri</button></div>' +
             '<p class="muted-sm">Format isi: <code>## Judul</code>, <code>- poin</code>, <code>1. langkah</code>, <code>| kolom | kolom |</code> (tabel), <code>&gt; catatan</code>, <code>!flow A &gt; B &gt; C</code>, dan <code>**tebal**</code>.</p>' +
@@ -321,7 +324,7 @@
                   if (!g('c-title').value.trim()) return fail('Judul materi wajib diisi.');
                   if (!g('c-desc').value.trim()) return fail('Deskripsi singkat wajib diisi.');
                   if (!dur || dur < 1) return fail('Estimasi durasi minimal 1 menit.');
-                  if (!roles.length) return fail('Pilih minimal satu jabatan target.');
+                  if (!roles.length) return fail('Pilih minimal satu level posisi target.');
                   if (video && !T.videoKind(video)) return fail('Video harus berupa tautan YouTube atau berkas .mp4 / .webm / .ogg (URL lengkap atau path seperti videos/nama.mp4).');
                   if (!secs.length) return fail('Tambahkan minimal satu submateri.');
                   for (let i = 0; i < secs.length; i++) {
@@ -329,7 +332,7 @@
                   }
                   db.saveCourse({
                     id: c ? c.id : undefined, title: g('c-title').value.trim(), cat: g('c-cat').value, desc: g('c-desc').value.trim(),
-                    dur: dur, roles: roles, wajib: wajib, video: video, draft: g('c-draft').checked,
+                    dur: dur, roles: roles, depts: T.$$('[data-dept]:checked', hh.el).map(x => x.value), wajib: wajib, video: video, draft: g('c-draft').checked,
                     sections: secs.map(s => ({ title: s.title.trim(), body: s.body.trim() }))
                   });
                   T.toast(c ? 'Materi diperbarui.' : 'Materi ditambahkan.', 'success');
@@ -502,16 +505,17 @@
   /* ======================================================================
      MONITORING PEMBELAJARAN
      ====================================================================== */
-  const monState = { q: '', jab: '', lok: '', group: 'jabatan' };
+  const monState = { q: '', jab: '', div: '', lok: '', group: 'jabatan' };
 
   function adminMonitoring() {
     const html =
       '<div class="page-head"><div><h1>Monitoring Pembelajaran</h1><p class="muted">Pantau progres, hasil evaluasi, dan status kelulusan setiap karyawan.</p></div></div>' +
-      '<section class="card"><div class="card-head"><h2>Perkembangan Berdasarkan</h2><div class="seg-toggle" role="tablist"><button type="button" role="tab" data-group="jabatan">Jabatan</button><button type="button" role="tab" data-group="lokasi">Lokasi Kerja</button></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Kelompok</th><th class="num">Karyawan</th><th>Rata-rata Progres</th><th class="num">Penyelesaian</th><th class="num">Rata-rata Nilai</th></tr></thead><tbody id="mGroup"></tbody></table></div></section>' +
+      '<section class="card"><div class="card-head"><h2>Perkembangan Berdasarkan</h2><div class="seg-toggle" role="tablist"><button type="button" role="tab" data-group="jabatan">Level Posisi</button><button type="button" role="tab" data-group="divisi">Departemen</button><button type="button" role="tab" data-group="lokasi">Penempatan</button></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Kelompok</th><th class="num">Karyawan</th><th>Rata-rata Progres</th><th class="num">Penyelesaian</th><th class="num">Rata-rata Nilai</th></tr></thead><tbody id="mGroup"></tbody></table></div></section>' +
       '<div class="toolbar card"><div class="search-box">' + icon('search', 18) + '<input id="mQ" type="search" placeholder="Cari NIK atau nama..." aria-label="Cari karyawan" value="' + esc(monState.q) + '" /></div>' +
-      '<select id="mJab" aria-label="Filter jabatan">' + opts(T.JABATAN, monState.jab, 'Semua Jabatan') + '</select>' +
-      '<select id="mLok" aria-label="Filter lokasi">' + opts(lokasiList(), monState.lok, 'Semua Lokasi') + '</select></div>' +
-      '<div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>NIK</th><th>Nama</th><th>Jabatan</th><th>Lokasi</th><th>Progres</th><th class="num">Selesai</th><th class="num">Rata-rata Nilai</th><th>Aktivitas Terakhir</th><th class="actions-col">Aksi</th></tr></thead><tbody id="mBody"></tbody></table></div><p class="result-count" id="mCount"></p></div>';
+      '<select id="mJab" aria-label="Filter level posisi">' + opts(T.JABATAN, monState.jab, 'Semua Level Posisi') + '</select>' +
+      '<select id="mDiv" aria-label="Filter departemen">' + opts(divisiList(), monState.div, 'Semua Departemen') + '</select>' +
+      '<select id="mLok" aria-label="Filter penempatan">' + opts(lokasiList(), monState.lok, 'Semua Penempatan') + '</select></div>' +
+      '<div class="card"><div class="table-wrap"><table class="data-table"><thead><tr><th>NIK</th><th>Nama</th><th>Posisi</th><th>Departemen</th><th>Penempatan</th><th>Progres</th><th class="num">Selesai</th><th class="num">Rata-rata Nilai</th><th>Aktivitas Terakhir</th><th class="actions-col">Aksi</th></tr></thead><tbody id="mBody"></tbody></table></div><p class="result-count" id="mCount"></p></div>';
 
     return {
       title: 'Monitoring Pembelajaran', html: html,
@@ -520,20 +524,20 @@
 
         function renderGroup() {
           T.$$('[data-group]', root).forEach(b => b.classList.toggle('active', b.getAttribute('data-group') === monState.group));
-          const rows = groupStats(monState.group === 'jabatan' ? u => u.jabatan : u => u.lokasi);
+          const rows = groupStats(monState.group === 'jabatan' ? u => u.jabatan : monState.group === 'divisi' ? u => u.divisi : u => u.lokasi);
           grp.innerHTML = rows.length ? rows.map(r => '<tr><td data-label="Kelompok"><strong>' + esc(r.name) + '</strong></td><td data-label="Karyawan" class="num">' + r.count + '</td><td data-label="Rata-rata Progres"><div class="course-prog">' + T.progressBar(r.pct) + '<span>' + r.pct + '%</span></div></td><td data-label="Penyelesaian" class="num">' + r.doneRate + '%</td><td data-label="Rata-rata Nilai" class="num">' + (r.avgScore == null ? '-' : Math.round(r.avgScore)) + '</td></tr>').join('') : '<tr><td colspan="5" class="empty-cell">Belum ada data.</td></tr>';
         }
 
         function renderRows() {
           const q = monState.q.trim().toLowerCase();
           const emps = db.employees().filter(u =>
-            (!q || (u.nik + ' ' + u.name).toLowerCase().indexOf(q) !== -1) && (!monState.jab || u.jabatan === monState.jab) && (!monState.lok || u.lokasi === monState.lok));
+            (!q || (u.nik + ' ' + u.name).toLowerCase().indexOf(q) !== -1) && (!monState.jab || u.jabatan === monState.jab) && (!monState.div || u.divisi === monState.div) && (!monState.lok || u.lokasi === monState.lok));
           body.innerHTML = emps.length ? emps.map(function (u) {
             const s = db.userStats(u), last = db.lastActivityOf(u.nik);
-            return '<tr class="' + (u.active ? '' : 'row-off') + '"><td data-label="NIK">' + esc(u.nik) + '</td><td data-label="Nama"><strong>' + esc(u.name) + '</strong>' + (u.active ? '' : ' ' + T.badge('Nonaktif', 'badge-red')) + '</td><td data-label="Jabatan">' + esc(u.jabatan) + '</td><td data-label="Lokasi">' + esc(u.lokasi) + '</td>' +
+            return '<tr class="' + (u.active ? '' : 'row-off') + '"><td data-label="NIK">' + esc(u.nik) + '</td><td data-label="Nama"><strong>' + esc(u.name) + '</strong>' + (u.active ? '' : ' ' + T.badge('Nonaktif', 'badge-red')) + '</td><td data-label="Posisi">' + esc(u.posisi || u.jabatan) + '<span class="muted-sm block">' + esc(u.jabatan) + '</span></td><td data-label="Departemen">' + esc(u.divisi) + '</td><td data-label="Penempatan">' + esc(u.lokasi) + '</td>' +
               '<td data-label="Progres"><div class="course-prog">' + T.progressBar(s.pct) + '<span>' + s.pct + '%</span></div></td><td data-label="Selesai" class="num">' + s.selesai + '/' + s.total + '</td><td data-label="Rata-rata Nilai" class="num">' + (s.avgScore == null ? '-' : Math.round(s.avgScore)) + '</td><td data-label="Aktivitas Terakhir">' + (last ? T.relTime(last) : '-') + '</td>' +
               '<td class="actions-col"><button type="button" class="btn btn-secondary btn-sm" data-detail="' + esc(u.nik) + '">Detail</button></td></tr>';
-          }).join('') : '<tr><td colspan="9" class="empty-cell">Tidak ada karyawan yang sesuai.</td></tr>';
+          }).join('') : '<tr><td colspan="10" class="empty-cell">Tidak ada karyawan yang sesuai.</td></tr>';
           count.textContent = emps.length + ' karyawan ditampilkan';
         }
 
@@ -549,7 +553,7 @@
               '<td data-label="Progres" class="num">' + db.pctOf(u.nik, c.id) + '%</td><td data-label="Video">' + vcell + '</td><td data-label="Percobaan" class="num">' + (p ? p.attempts : 0) + '</td><td data-label="Nilai Terbaik" class="num">' + (p ? T.fmtScore(p.bestScore) : '-') + '</td><td data-label="Kelulusan">' + kel + '</td>' +
               '<td>' + (vReq && !vDone ? '<button type="button" class="btn btn-ghost btn-sm" data-vdone="' + c.id + '" title="Gunakan hanya bila ada kendala teknis">' + icon('play', 14) + ' Tandai video selesai</button>' : '') + (canReset ? '<button type="button" class="btn btn-ghost btn-sm" data-reset="' + c.id + '" title="Beri kesempatan kuis baru">' + icon('refresh', 14) + ' Reset kesempatan</button>' : '') + '</td></tr>';
           }).join('');
-          return '<div class="detail-head"><div class="avatar avatar-lg">' + esc(T.initials(u.name)) + '</div><div><h3>' + esc(u.name) + '</h3><p class="muted">NIK ' + esc(u.nik) + ' - ' + esc(u.jabatan) + ' - ' + esc(u.lokasi) + '</p></div></div>' +
+          return '<div class="detail-head"><div class="avatar avatar-lg">' + esc(T.initials(u.name)) + '</div><div><h3>' + esc(u.name) + '</h3><p class="muted">NIK ' + esc(u.nik) + ' - ' + esc(u.jabatan) + ' - ' + esc(u.lokasi) + ' - ' + esc(u.divisi) + '</p><p class="muted-sm">Posisi ' + esc(u.posisi || u.jabatan) + ' - bergabung ' + esc(T.fmtDate(u.joinDate)) + ' (' + esc(T.tenure(u.joinDate)) + ')</p></div></div>' +
             '<div class="mini-stats"><div><span>Total Materi</span><strong>' + s.total + '</strong></div><div><span>Selesai</span><strong>' + s.selesai + '</strong></div><div><span>Belum Selesai</span><strong>' + s.belumSelesai + '</strong></div><div><span>Rata-rata Nilai</span><strong>' + (s.avgScore == null ? '-' : Math.round(s.avgScore)) + '</strong></div><div><span>Progres</span><strong>' + s.pct + '%</strong></div></div>' +
             '<div class="table-wrap"><table class="data-table"><thead><tr><th>Materi</th><th>Kategori</th><th>Status</th><th class="num">Progres</th><th>Video</th><th class="num">Percobaan</th><th class="num">Nilai Terbaik</th><th>Kelulusan</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="8" class="empty-cell">Belum ada materi untuk jabatan ini.</td></tr>') + '</tbody></table></div>';
         }
@@ -574,6 +578,7 @@
         T.on(root, 'click', '[data-group]', function (e, el) { monState.group = el.getAttribute('data-group'); renderGroup(); });
         T.$('#mQ', root).addEventListener('input', e => { monState.q = e.target.value; renderRows(); });
         T.$('#mJab', root).addEventListener('change', e => { monState.jab = e.target.value; renderRows(); });
+        T.$('#mDiv', root).addEventListener('change', e => { monState.div = e.target.value; renderRows(); });
         T.$('#mLok', root).addEventListener('change', e => { monState.lok = e.target.value; renderRows(); });
         renderGroup(); renderRows();
       }
@@ -583,7 +588,7 @@
   /* ======================================================================
      LAPORAN PEMBELAJARAN
      ====================================================================== */
-  const repState = { type: 'progres', from: '', to: '', jab: '', lok: '', onlyWajib: true };
+  const repState = { type: 'progres', from: '', to: '', jab: '', div: '', lok: '', onlyWajib: true };
   const REPORTS = {
     progres: { label: 'Rekap Progres Pembelajaran', slug: 'rekap-progres' },
     kuis: { label: 'Rekap Hasil Kuis', slug: 'rekap-hasil-kuis' },
@@ -599,18 +604,19 @@
   }
 
   function buildReport() {
-    const emps = db.activeEmployees().filter(u => (!repState.jab || u.jabatan === repState.jab) && (!repState.lok || u.lokasi === repState.lok));
-    const base = u => [u.nik, u.name, u.jabatan, u.lokasi];
+    const emps = db.activeEmployees().filter(u => (!repState.jab || u.jabatan === repState.jab) && (!repState.div || u.divisi === repState.div) && (!repState.lok || u.lokasi === repState.lok));
+    const base = u => [u.nik, u.name, u.posisi || u.jabatan, u.jabatan, u.divisi, u.lokasi, u.joinDate ? T.fmtDate(u.joinDate) : '-', T.tenure(u.joinDate)];
+    const BH = ['NIK', 'Nama', 'Posisi', 'Level Posisi', 'Departemen', 'Penempatan', 'Tanggal Bergabung', 'Lama Bekerja'];
     let headers, rows = [];
     if (repState.type === 'progres') {
-      headers = ['NIK', 'Nama', 'Jabatan', 'Lokasi Kerja', 'Level Pembelajaran', 'Total Materi', 'Selesai', 'Sedang Dipelajari', 'Belum Dimulai', 'Persentase Progres', 'Materi Wajib Selesai', 'Aktivitas Terakhir'];
+      headers = BH.concat(['Level Pembelajaran', 'Total Materi', 'Selesai', 'Sedang Dipelajari', 'Belum Dimulai', 'Persentase Progres', 'Materi Wajib Selesai', 'Aktivitas Terakhir']);
       emps.forEach(function (u) {
         const s = db.userStats(u), last = db.lastActivityOf(u.nik);
         if (!inRange(last)) return;
         rows.push(base(u).concat([u.level, s.total, s.selesai, s.progress, s.belumMulai, s.pct + '%', s.wajibSelesai + '/' + s.wajibTotal, last ? T.fmtDate(last) : '-']));
       });
     } else if (repState.type === 'kuis') {
-      headers = ['NIK', 'Nama', 'Jabatan', 'Lokasi Kerja', 'Materi', 'Kategori', 'Jumlah Percobaan', 'Nilai Terbaik', 'Nilai Terakhir', 'Status Kelulusan', 'Tanggal Kuis Terakhir'];
+      headers = BH.concat(['Materi', 'Kategori', 'Jumlah Percobaan', 'Nilai Terbaik', 'Nilai Terakhir', 'Status Kelulusan', 'Tanggal Kuis Terakhir']);
       emps.forEach(function (u) {
         db.assigned(u).forEach(function (c) {
           const p = db.prog(u.nik, c.id);
@@ -621,7 +627,7 @@
         });
       });
     } else {
-      headers = ['NIK', 'Nama', 'Jabatan', 'Lokasi Kerja', 'Materi', 'Kategori', 'Wajib', 'Status', 'Progres', 'Aktivitas Terakhir'];
+      headers = BH.concat(['Materi', 'Kategori', 'Wajib', 'Status', 'Progres', 'Aktivitas Terakhir']);
       emps.forEach(function (u) {
         db.assigned(u).forEach(function (c) {
           const stt = db.statusOf(u.nik, c.id), req = db.isRequired(u, c);
@@ -640,8 +646,9 @@
       '<div class="page-head"><div><h1>Laporan Pembelajaran</h1><p class="muted">Rekap progres dan hasil kuis, lengkap dengan filter dan ekspor ke Excel atau CSV.</p></div></div>' +
       '<section class="card"><div class="form-grid form-grid-3">' +
       field('Jenis Laporan', 'r-type', '<select id="r-type">' + Object.keys(REPORTS).map(k => '<option value="' + k + '"' + (repState.type === k ? ' selected' : '') + '>' + esc(REPORTS[k].label) + '</option>').join('') + '</select>') +
-      field('Jabatan', 'r-jab', '<select id="r-jab">' + opts(T.JABATAN, repState.jab, 'Semua Jabatan') + '</select>') +
-      field('Lokasi Kerja', 'r-lok', '<select id="r-lok">' + opts(lokasiList(), repState.lok, 'Semua Lokasi') + '</select>') +
+      field('Level Posisi', 'r-jab', '<select id="r-jab">' + opts(T.JABATAN, repState.jab, 'Semua Level Posisi') + '</select>') +
+      field('Departemen', 'r-div', '<select id="r-div">' + opts(divisiList(), repState.div, 'Semua Departemen') + '</select>') +
+      field('Penempatan', 'r-lok', '<select id="r-lok">' + opts(lokasiList(), repState.lok, 'Semua Penempatan') + '</select>') +
       field('Tanggal Aktivitas Dari', 'r-from', '<input id="r-from" type="date" value="' + esc(repState.from) + '" />') +
       field('Tanggal Aktivitas Sampai', 'r-to', '<input id="r-to" type="date" value="' + esc(repState.to) + '" />') +
       '<div class="field" id="wajibWrap"><span class="label">Opsi</span><label class="check"><input type="checkbox" id="r-wajib"' + (repState.onlyWajib ? ' checked' : '') + ' /> Hanya materi wajib</label></div>' +
@@ -665,7 +672,7 @@
           T.$('#rNote', root).textContent = current.rows.length > PREVIEW ? 'Pratinjau menampilkan ' + PREVIEW + ' baris pertama. File ekspor berisi seluruh ' + current.rows.length + ' baris.' : '';
         }
         const bind = (id, key, ev) => T.$('#' + id, root).addEventListener(ev || 'change', e => { repState[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; render(); });
-        bind('r-type', 'type'); bind('r-jab', 'jab'); bind('r-lok', 'lok'); bind('r-from', 'from'); bind('r-to', 'to'); bind('r-wajib', 'onlyWajib');
+        bind('r-type', 'type'); bind('r-jab', 'jab'); bind('r-div', 'div'); bind('r-lok', 'lok'); bind('r-from', 'from'); bind('r-to', 'to'); bind('r-wajib', 'onlyWajib');
         function fname(ext) { return 'laporan-' + REPORTS[repState.type].slug + '-' + T.todayISO().replace(/-/g, '') + '.' + ext; }
         T.$('#expCsv', root).addEventListener('click', function () {
           if (!current.rows.length) { T.toast('Tidak ada data untuk diekspor.', 'error'); return; }
@@ -682,6 +689,76 @@
     };
   }
 
+  /* ======================================================================
+     DATA MASTER: Departemen / Divisi dan Penempatan
+     ====================================================================== */
+  const MASTER = {
+    jabatan: { title: 'Level Posisi', single: 'Level posisi', hint: 'Menentukan materi yang diterima. Contoh: Supervisor, Manager.' },
+    divisi: { title: 'Departemen / Divisi', single: 'Departemen', hint: 'Dipakai pada data karyawan dan sebagai target materi.' },
+    lokasi: { title: 'Penempatan', single: 'Penempatan', hint: 'Lokasi kerja karyawan: kantor, konveksi, distribution center, toko, dan sebagainya.' }
+  };
+
+  function adminMaster() {
+    const panel = kind =>
+      '<section class="card" data-panel="' + kind + '"><div class="card-head"><div><h2>' + MASTER[kind].title + '</h2><p class="muted-sm">' + MASTER[kind].hint + '</p></div>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-add="' + kind + '">' + icon('plus', 15) + ' Tambah</button></div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th class="num">No</th><th>Nama</th><th class="num">Karyawan</th><th class="actions-col">Aksi</th></tr></thead><tbody data-body="' + kind + '"></tbody></table></div></section>';
+    const html =
+      '<div class="page-head"><div><h1>Data Master</h1><p class="muted">Kelola daftar level posisi, departemen, dan penempatan yang muncul pada data karyawan, target materi, filter, dan laporan.</p></div></div>' +
+      '<div class="grid-2">' + panel('jabatan') + panel('divisi') + panel('lokasi') + '</div>';
+
+    return {
+      title: 'Data Master', html: html,
+      after: function (root) {
+        function render() {
+          ['jabatan', 'divisi', 'lokasi'].forEach(function (kind) {
+            const list = db.master(kind);
+            T.$('[data-body="' + kind + '"]', root).innerHTML = list.length ? list.map(function (name, i) {
+              const n = db.masterUsage(kind, name);
+              return '<tr><td data-label="No" class="num">' + (i + 1) + '</td><td data-label="Nama"><strong>' + esc(name) + '</strong></td><td data-label="Karyawan" class="num">' + n + '</td>' +
+                '<td class="actions-col"><div class="row-actions">' +
+                '<button type="button" class="icon-btn" data-ren="' + kind + '" data-name="' + esc(name) + '" title="Ubah nama" aria-label="Ubah nama ' + esc(name) + '">' + icon('edit', 18) + '</button>' +
+                '<button type="button" class="icon-btn danger" data-rm="' + kind + '" data-name="' + esc(name) + '" title="Hapus" aria-label="Hapus ' + esc(name) + '">' + icon('trash', 18) + '</button></div></td></tr>';
+            }).join('') : '<tr><td colspan="4" class="empty-cell">Belum ada data.</td></tr>';
+          });
+        }
+        function nameDialog(kind, current) {
+          T.modal({
+            title: (current ? 'Ubah ' : 'Tambah ') + MASTER[kind].single, size: 'sm',
+            body: '<form id="mForm" novalidate>' + field('Nama ' + MASTER[kind].single + ' <span class="req">*</span>', 'm-name', '<input id="m-name" type="text" maxlength="80" value="' + esc(current || '') + '" autocomplete="off" />') +
+              '<div id="m-err" class="form-error" role="alert" hidden></div></form>',
+            actions: [
+              { label: 'Batal', cls: 'btn-secondary' },
+              {
+                label: 'Simpan', cls: 'btn-primary', onClick: function (h) {
+                  const val = T.$('#m-name', h.el).value;
+                  const r = current ? db.masterRename(kind, current, val) : db.masterAdd(kind, val);
+                  if (!r.ok) { const e = T.$('#m-err', h.el); e.textContent = r.error; e.hidden = false; return false; }
+                  T.toast(current ? 'Nama diperbarui.' : MASTER[kind].single + ' ditambahkan.', 'success');
+                  render();
+                }
+              }
+            ]
+          });
+        }
+        T.on(root, 'click', '[data-add]', (e, el) => nameDialog(el.getAttribute('data-add'), null));
+        T.on(root, 'click', '[data-ren]', (e, el) => nameDialog(el.getAttribute('data-ren'), el.getAttribute('data-name')));
+        T.on(root, 'click', '[data-rm]', function (e, el) {
+          const kind = el.getAttribute('data-rm'), name = el.getAttribute('data-name');
+          const n = db.masterUsage(kind, name);
+          if (n) { T.toast(MASTER[kind].single + ' "' + name + '" masih dipakai ' + n + ' akun. Pindahkan karyawannya dulu.', 'error'); return; }
+          T.confirm('Hapus ' + MASTER[kind].single.toLowerCase() + ' "' + name + '"?' + (kind === 'divisi' ? ' Departemen ini juga dilepas dari target materi.' : kind === 'jabatan' ? ' Level ini juga dilepas dari target dan materi wajib.' : ''), { title: 'Hapus ' + MASTER[kind].single }).then(function (ok) {
+            if (!ok) return;
+            const r = db.masterDelete(kind, name);
+            T.toast(r.ok ? 'Data dihapus.' : r.error, r.ok ? 'success' : 'error');
+            render();
+          });
+        });
+        render();
+      }
+    };
+  }
+
   /* ---------- Dispatcher ---------- */
   P.admin = function (ctx) {
     const sub = ctx.args[0] || '';
@@ -692,6 +769,7 @@
       case 'quizzes': return adminQuizzes(ctx);
       case 'monitoring': return adminMonitoring(ctx);
       case 'reports': return adminReports(ctx);
+      case 'master': return adminMaster(ctx);
       default: return T.notFound('Halaman admin tidak ditemukan', '#/admin', 'Ke Dashboard Admin');
     }
   };

@@ -60,9 +60,6 @@
      LOGIN
      ====================================================================== */
   P.login = function () {
-    const demo = T.DEMO_ACCOUNTS.map(function (d, i) {
-      return '<button type="button" class="demo-btn" data-demo="' + i + '"><strong>' + esc(d.label) + '</strong><span>NIK ' + esc(d.nik) + ' / ' + esc(d.password) + '</span></button>';
-    }).join('');
     return {
       full: true, title: 'Login',
       html:
@@ -84,12 +81,11 @@
         '<div id="loginError" class="form-error" role="alert" hidden></div>' +
         '<button type="submit" class="btn btn-primary btn-lg btn-block">Login</button></form>' +
         '<div class="help-box">' + icon('info', 18) + '<div><strong>Mengalami kendala login?</strong><span>Lupa password atau akun tidak bisa dipakai? Hubungi tim HRD/L&amp;D melalui atasan atau jalur komunikasi internal perusahaan.</span></div></div>' +
-        '<div class="demo-box"><div class="demo-title">Akun demo (prototype)</div><div class="demo-grid">' + demo + '</div>' +
-        '<button type="button" class="link-btn" id="resetDemo">Reset data demo</button></div>' +
         '</div></section></main>',
       after: function (root) {
         const form = T.$('#loginForm', root), err = T.$('#loginError', root);
         const nik = T.$('#nik', root), pw = T.$('#pw', root);
+        if (T.bootError) { err.textContent = T.bootError; err.hidden = false; }
         T.$('#pwToggle', root).addEventListener('click', function (e) {
           const btn = e.currentTarget, show = pw.type === 'password';
           pw.type = show ? 'text' : 'password';
@@ -97,23 +93,18 @@
           btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
           btn.setAttribute('aria-pressed', show ? 'true' : 'false');
         });
-        T.on(root, 'click', '[data-demo]', function (e, el) {
-          const d = T.DEMO_ACCOUNTS[Number(el.getAttribute('data-demo'))];
-          nik.value = d.nik; pw.value = d.password; err.hidden = true; pw.focus();
-        });
-        T.$('#resetDemo', root).addEventListener('click', function () {
-          T.confirm('Semua data demo (karyawan, materi, kuis, dan progres) akan dikembalikan ke kondisi awal. Lanjutkan?', { title: 'Reset Data Demo', okLabel: 'Reset', danger: true }).then(function (ok) {
-            if (ok) { db.reset(); T.toast('Data demo dikembalikan ke kondisi awal.', 'success'); }
-          });
-        });
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           if (!nik.value.trim() || !pw.value) {
             err.textContent = 'NIK dan password wajib diisi.'; err.hidden = false; return;
           }
-          const r = db.login(nik.value, pw.value);
-          if (!r.ok) { err.textContent = r.error; err.hidden = false; pw.value = ''; pw.focus(); return; }
-          location.hash = r.user.role === 'admin' ? '#/admin' : '#/dashboard';
+          const btn = form.querySelector('button[type=submit]');
+          btn.disabled = true; btn.textContent = 'Memproses...'; err.hidden = true;
+          Promise.resolve(db.login(nik.value, pw.value)).then(function (r) {
+            btn.disabled = false; btn.textContent = 'Login';
+            if (!r.ok) { err.textContent = r.error; err.hidden = false; pw.value = ''; pw.focus(); return; }
+            location.hash = r.user.role === 'admin' ? '#/admin' : '#/dashboard';
+          });
         });
       }
     };
@@ -141,24 +132,24 @@
       '<section class="welcome card-orange">' +
       '<div class="welcome-text"><p class="eyebrow">Tigalapan Learning Center</p><h1>Selamat Datang, ' + esc(u.name) + '!</h1>' +
       '<p>Be Different, Be Better, Grow Together. Lanjutkan perjalanan belajar Anda hari ini.</p>' +
-      '<ul class="info-chips"><li>' + icon('user', 16) + ' NIK ' + esc(u.nik) + '</li><li>' + icon('briefcase', 16) + ' ' + esc(u.jabatan) + '</li><li>' + icon('pin', 16) + ' ' + esc(u.lokasi) + '</li><li>' + icon('star', 16) + ' ' + esc(u.level) + '</li></ul></div>' +
+      '<ul class="info-chips"><li>' + icon('user', 16) + ' NIK ' + esc(u.nik) + '</li><li>' + icon('briefcase', 16) + ' ' + esc(u.posisi || u.jabatan) + '</li><li>' + icon('pin', 16) + ' ' + esc(u.lokasi) + '</li><li>' + icon('star', 16) + ' ' + esc(u.level) + '</li></ul></div>' +
       '<div class="welcome-ring">' + T.ring(s.pct, 128) + '</div></section>' +
 
       '<section class="stats-grid" aria-label="Ringkasan progres belajar">' +
-      statCard('book', 'Total Materi', s.total, 'sesuai jabatan Anda') +
+      statCard('book', 'Total Materi', s.total, 'sesuai posisi Anda') +
       statCard('checkCircle', 'Materi Selesai', s.selesai, 'lulus kuis') +
       statCard('clock', 'Materi Belum Selesai', s.belumSelesai, s.progress + ' sedang dipelajari') +
       statCard('quiz', 'Rata-rata Nilai Kuis', s.avgScore == null ? '-' : Math.round(s.avgScore), 'nilai terbaik per materi') +
       statCard('chart', 'Persentase Progres', s.pct + '%', '', T.progressBar(s.pct)) + '</section>' +
 
-      (s.wajibTotal ? '<div class="note-bar">' + icon('flag', 18) + '<span>Materi wajib untuk jabatan Anda: <strong>' + s.wajibSelesai + ' dari ' + s.wajibTotal + '</strong> selesai.</span></div>' : '') +
+      (s.wajibTotal ? '<div class="note-bar">' + icon('flag', 18) + '<span>Materi wajib untuk level posisi Anda: <strong>' + s.wajibSelesai + ' dari ' + s.wajibTotal + '</strong> selesai.</span></div>' : '') +
 
       '<div class="dash-grid"><div class="dash-main">' +
       '<section class="card"><div class="card-head"><h2>Lanjutkan Pembelajaran</h2><a class="link" href="#/catalog">Lihat katalog</a></div>' +
       (cont.length ? '<div class="row-list">' + cont.map(c => miniRow(c, u, true)).join('') + '</div>' : '<p class="muted">Tidak ada materi yang sedang dipelajari. Pilih materi dari rekomendasi di bawah.</p>') + '</section>' +
       '<section class="card"><div class="card-head"><h2>Materi Terbaru</h2></div><div class="row-list">' + newest.map(c => miniRow(c, u, false)).join('') + '</div></section>' +
       '<section class="card"><div class="card-head"><h2>Rekomendasi Materi</h2></div>' +
-      (reco.length ? '<div class="row-list">' + reco.map(c => miniRow(c, u, false)).join('') + '</div>' : '<p class="muted">Semua materi untuk jabatan Anda sudah dimulai. Kerja bagus!</p>') + '</section>' +
+      (reco.length ? '<div class="row-list">' + reco.map(c => miniRow(c, u, false)).join('') + '</div>' : '<p class="muted">Semua materi untuk level posisi Anda sudah dimulai. Kerja bagus!</p>') + '</section>' +
       '</div><aside class="dash-side">' +
       '<section class="card"><div class="card-head"><h2>' + icon('megaphone', 20) + ' Pengumuman HRD/L&amp;D</h2></div>' +
       (anns.length ? '<ul class="ann-list">' + anns.map(a => '<li><strong>' + esc(a.title) + '</strong><p>' + esc(a.body) + '</p><span class="muted-sm">' + T.fmtDate(a.at) + '</span></li>').join('') + '</ul>' : '<p class="muted">Belum ada pengumuman.</p>') + '</section>' +
@@ -170,17 +161,18 @@
   /* ======================================================================
      KATALOG PEMBELAJARAN
      ====================================================================== */
-  const catalogState = { q: '', cat: '', jab: '', st: '' };
+  const catalogState = { q: '', cat: '', jab: '', div: '', st: '' };
 
   P.catalog = function (ctx) {
     const u = ctx.user;
     const opt = (v, l, cur) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
     const html =
-      '<div class="page-head"><div><h1>Katalog Pembelajaran</h1><p class="muted">Seluruh materi pelatihan Tigalapan Indonesia. Materi berlabel <span class="chip chip-req-inline">Wajib</span> adalah kewajiban untuk jabatan Anda.</p></div></div>' +
+      '<div class="page-head"><div><h1>Katalog Pembelajaran</h1><p class="muted">Seluruh materi pelatihan Tigalapan Indonesia. Materi berlabel <span class="chip chip-req-inline">Wajib</span> adalah kewajiban untuk level posisi Anda.</p></div></div>' +
       '<div class="toolbar card">' +
       '<div class="search-box">' + icon('search', 18) + '<input id="fQ" type="search" placeholder="Cari materi..." aria-label="Cari materi" value="' + esc(catalogState.q) + '" /></div>' +
       '<select id="fCat" aria-label="Filter kategori">' + opt('', 'Semua Kategori', catalogState.cat) + T.CATEGORIES.map(c => opt(c.id, c.name, catalogState.cat)).join('') + '</select>' +
-      '<select id="fJab" aria-label="Filter level jabatan">' + opt('', 'Semua Level Jabatan', catalogState.jab) + T.JABATAN.map(j => opt(j, j, catalogState.jab)).join('') + '</select>' +
+      '<select id="fJab" aria-label="Filter level posisi">' + opt('', 'Semua Level Posisi', catalogState.jab) + T.JABATAN.map(j => opt(j, j, catalogState.jab)).join('') + '</select>' +
+      '<select id="fDiv" aria-label="Filter departemen">' + opt('', 'Semua Departemen', catalogState.div) + db.master('divisi').map(d => opt(d, d, catalogState.div)).join('') + '</select>' +
       '<select id="fSt" aria-label="Filter status pembelajaran">' + opt('', 'Semua Status', catalogState.st) + opt('belum', 'Belum Dimulai', catalogState.st) + opt('progress', 'Sedang Dipelajari', catalogState.st) + opt('selesai', 'Selesai', catalogState.st) + '</select>' +
       '<button type="button" class="btn btn-ghost" id="fReset">' + icon('refresh', 16) + ' Reset</button></div>' +
       '<div id="catalogList" aria-live="polite"></div>';
@@ -194,6 +186,7 @@
           const items = db.courses().filter(function (c) {
             if (catalogState.cat && c.cat !== catalogState.cat) return false;
             if (catalogState.jab && (c.roles || []).indexOf(catalogState.jab) === -1) return false;
+            if (catalogState.div && (c.depts || []).length && c.depts.indexOf(catalogState.div) === -1) return false;
             if (catalogState.st && db.statusOf(u.nik, c.id) !== catalogState.st) return false;
             if (q && (c.title + ' ' + c.desc + ' ' + T.catOf(c.cat).name).toLowerCase().indexOf(q) === -1) return false;
             return true;
@@ -212,10 +205,11 @@
         T.$('#fQ', root).addEventListener('input', e => { catalogState.q = e.target.value; render(); });
         T.$('#fCat', root).addEventListener('change', e => { catalogState.cat = e.target.value; render(); });
         T.$('#fJab', root).addEventListener('change', e => { catalogState.jab = e.target.value; render(); });
+        T.$('#fDiv', root).addEventListener('change', e => { catalogState.div = e.target.value; render(); });
         T.$('#fSt', root).addEventListener('change', e => { catalogState.st = e.target.value; render(); });
         T.$('#fReset', root).addEventListener('click', function () {
-          catalogState.q = catalogState.cat = catalogState.jab = catalogState.st = '';
-          T.$('#fQ', root).value = ''; T.$('#fCat', root).value = ''; T.$('#fJab', root).value = ''; T.$('#fSt', root).value = '';
+          catalogState.q = catalogState.cat = catalogState.jab = catalogState.div = catalogState.st = '';
+          T.$('#fQ', root).value = ''; T.$('#fCat', root).value = ''; T.$('#fJab', root).value = ''; T.$('#fDiv', root).value = ''; T.$('#fSt', root).value = '';
           render();
         });
         render();
@@ -615,9 +609,9 @@
     const html =
       '<div class="page-head"><div><h1>Profil Karyawan</h1><p class="muted">Informasi akun dan keamanan Anda.</p></div></div>' +
       '<div class="profile-grid"><section class="card profile-card"><div class="profile-top"><div class="avatar avatar-lg">' + esc(T.initials(u.name)) + '</div>' +
-      '<div><h2>' + esc(u.name) + '</h2><p class="muted">' + esc(u.jabatan) + '</p>' + T.badge(u.role === 'admin' ? 'Admin HRD/L&D' : 'Karyawan', u.role === 'admin' ? 'badge-orange' : 'badge-gray') + '</div></div>' +
-      '<dl class="info-grid">' + item('user', 'Nama Lengkap', u.name) + item('file', 'NIK', u.nik) + item('briefcase', 'Jabatan', u.jabatan) + item('users', 'Departemen / Divisi', u.divisi) +
-      item('pin', 'Lokasi Kerja', u.lokasi) + item('calendar', 'Tanggal Bergabung', T.fmtDate(u.joinDate)) + item('star', 'Level Pembelajaran', u.level) + '</dl>' +
+      '<div><h2>' + esc(u.name) + '</h2><p class="muted">' + esc(u.posisi || u.jabatan) + '</p>' + T.badge(u.role === 'admin' ? 'Admin HRD/L&D' : 'Karyawan', u.role === 'admin' ? 'badge-orange' : 'badge-gray') + '</div></div>' +
+      '<dl class="info-grid">' + item('user', 'Nama Lengkap', u.name) + item('file', 'NIK', u.nik) + item('briefcase', 'Posisi', u.posisi || u.jabatan) + item('flag', 'Level Posisi', u.jabatan) + item('users', 'Departemen / Divisi', u.divisi) +
+      item('pin', 'Penempatan', u.lokasi) + item('calendar', 'Tanggal Bergabung', T.fmtDate(u.joinDate)) + item('clock', 'Lama Bekerja', T.tenure(u.joinDate)) + item('star', 'Level Pembelajaran', u.level) + '</dl>' +
       '<div class="callout">' + icon('info', 18) + '<div>Data kepegawaian hanya dapat diubah oleh admin HRD/L&amp;D. Hubungi tim HRD/L&amp;D jika ada data yang tidak sesuai.</div></div></section>' +
       '<div class="profile-side"><section class="card"><h2>Ubah Password</h2>' +
       '<form id="pwForm" novalidate><div class="field"><label for="pwOld">Password Lama</label><input id="pwOld" type="password" autocomplete="current-password" required /></div>' +
@@ -635,11 +629,13 @@
           msg.hidden = false; msg.className = 'form-error';
           if (!o || !n || !n2) { msg.textContent = 'Semua kolom wajib diisi.'; return; }
           if (n !== n2) { msg.textContent = 'Konfirmasi password baru tidak sama.'; return; }
-          const r = db.changePassword(u.nik, o, n);
-          if (!r.ok) { msg.textContent = r.error; return; }
-          msg.hidden = true;
-          e.target.reset();
-          T.toast('Password berhasil diubah.', 'success');
+          const form = e.target;
+          Promise.resolve(db.changePassword(u.nik, o, n)).then(function (r) {
+            if (!r.ok) { msg.textContent = r.error; return; }
+            msg.hidden = true;
+            form.reset();
+            T.toast('Password berhasil diubah.', 'success');
+          });
         });
       }
     };
