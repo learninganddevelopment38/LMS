@@ -555,3 +555,4 @@ table { width: 100%; border-collapse: collapse; }
 .md-img.img-fail img { display: none; }
 .md-img.img-fail::before { content: 'Gambar tidak dapat dimuat. Periksa alamat atau nama berkasnya.'; display: block; padding: 18px; border: 1.5px dashed var(--orange-200); border-radius: 12px; color: var(--ink-3); font-size: .9rem; }
 .img-bad { color: #b42318; font-size: .9rem; }
+.yt-controls { margin: 10px 0 4px; display: flex; flex-wrap: wrap; gap: 8px; }

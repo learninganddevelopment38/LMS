@@ -73,6 +73,22 @@
     const cleanup = [];
 
     const limit = () => (st.done || free ? Infinity : st.max);
+
+    // Batas berbasis jam dinding: posisi tontonan terdepan hanya boleh maju sebesar waktu nyata yang berlalu.
+    // Jadi walau kecepatan diubah lewat ekstensi/trik lain, bagian yang "tersalip" ditolak dan video dikembalikan.
+    let allow = st.max, lastTick = 0;
+    function frontierOk(t, playing) {
+      const now = Date.now();
+      const dt = lastTick ? Math.min((now - lastTick) / 1000, 1.5) : 0;
+      lastTick = now;
+      if (!playing) { lastTick = 0; return true; }
+      if (t >= st.max - 1) allow += dt;
+      if (t > allow + 2.5) return false;
+      if (t > st.max) st.max = t;
+      allow = Math.min(allow, st.max + 2);
+      return true;
+    }
+    const resetTick = () => { lastTick = 0; };
     function emit() { if (opts.onStatus) opts.onStatus({ pos: st.pos, max: st.max, dur: st.dur, done: st.done }); }
     function save(force) {
       if (free || !opts.onSave) return;
@@ -115,11 +131,14 @@
         v.addEventListener('seeking', function () {
           if (v.currentTime > limit() + 0.25) v.currentTime = st.max; // dilarang melompat ke depan
         });
+        ['pause', 'waiting', 'seeking', 'playing'].forEach(ev => v.addEventListener(ev, resetTick));
         v.addEventListener('timeupdate', function () {
           if (v.seeking) return;
           const t = v.currentTime;
-          if (t > limit() + (v.paused ? 0.25 : 1.5)) { v.currentTime = st.max; return; }
-          if (t > st.max) st.max = t;
+          if (t > limit() + (v.paused ? 0.25 : 1.5)) { v.playbackRate = 1; v.currentTime = st.max; return; }
+          if (!st.done && !frontierOk(t, !v.paused && v.readyState >= 3)) {
+            v.playbackRate = 1; v.currentTime = st.max; resetTick(); return; // terlalu cepat: kembalikan
+          }
           st.pos = t;
           if (!st.done && st.dur && st.max >= st.dur - 0.6 && !v.paused) { /* menunggu ended */ }
           save(false); emit();
@@ -142,11 +161,11 @@
     function mountYouTube() {
       const id = T.youtubeId(opts.url);
       const uid = 'ytp-' + Math.random().toString(36).slice(2, 9);
-      host.innerHTML = '<div class="video-wrap"><div id="' + uid + '"></div></div><p class="muted-sm video-yt-note">Pemutar YouTube. Pembatasan tetap berlaku: tanpa percepatan dan tanpa melompat maju.</p>';
+      host.innerHTML = '<div class="video-wrap"><div id="' + uid + '"></div></div>' + (free ? '' : '<div class="btn-row yt-controls"><button type="button" class="btn btn-secondary btn-sm" data-yt="play">Putar</button><button type="button" class="btn btn-secondary btn-sm" data-yt="back">Mundur 10 detik</button><button type="button" class="btn btn-secondary btn-sm" data-yt="full">Layar penuh</button></div>') + '<p class="muted-sm video-yt-note">Pemutar YouTube. Pembatasan tetap berlaku: tanpa percepatan dan tanpa melompat maju.</p>';
       loadYT().then(function () {
         if (destroyed) return;
         let timer = null, state = -1;
-        const vars = { rel: 0, modestbranding: 1, playsinline: 1, disablekb: free ? 0 : 1 };
+        const vars = { rel: 0, modestbranding: 1, playsinline: 1, disablekb: free ? 0 : 1, controls: free ? 1 : 0 };
         if (!free) vars.start = Math.floor(Math.min(st.pos, limit()));
         if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
         const player = new window.YT.Player(uid, {
@@ -162,6 +181,9 @@
             onStateChange: function (e) {
               state = e.data;
               if (free) return;
+              if (state !== 1) resetTick();
+              const pb = host.querySelector('[data-yt="play"]');
+              if (pb) pb.textContent = state === 1 ? 'Jeda' : 'Putar';
               if (state === 0) finish();
               if (state === 2 || state === 0) { save(true); emit(); }
             },
@@ -174,11 +196,25 @@
             const t = player.getCurrentTime();
             if (!st.dur) { const d = player.getDuration(); if (d) st.dur = d; }
             const playing = state === 1;
-            if (t > limit() + (playing ? 1.5 : 0.75)) { player.seekTo(st.max, true); return; }
-            if (playing && t > st.max) st.max = t;
+            if (t > limit() + (playing ? 1.5 : 0.75)) { player.setPlaybackRate(1); player.seekTo(st.max, true); return; }
+            if (!st.done && !frontierOk(t, playing)) { player.setPlaybackRate(1); player.seekTo(st.max, true); resetTick(); return; }
             st.pos = t;
             save(false); emit();
           }, 500);
+        }
+        if (!free) {
+          const onCtl = function (e) {
+            const b = e.target.closest && e.target.closest('[data-yt]');
+            if (!b) return;
+            const a = b.getAttribute('data-yt');
+            try {
+              if (a === 'play') { if (state === 1) player.pauseVideo(); else player.playVideo(); }
+              else if (a === 'back') { player.seekTo(Math.max(0, player.getCurrentTime() - 10), true); resetTick(); }
+              else if (a === 'full') { const f = player.getIframe(); if (f && f.requestFullscreen) f.requestFullscreen(); }
+            } catch (err) { /* abaikan */ }
+          };
+          host.addEventListener('click', onCtl);
+          cleanup.push(function () { host.removeEventListener('click', onCtl); });
         }
         engine = {
           pause: function () { try { player.pauseVideo(); } catch (e) { /* abaikan */ } },

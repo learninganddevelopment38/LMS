@@ -94,3 +94,8 @@ Gambar bisa berupa berkas di folder `images/` (unggah ke GitHub bersama situs) a
 
 ## Pemeriksa koneksi
 Buka `/diagnosa.html` di situs untuk memeriksa apakah `js/config.js` terisi dan Supabase terhubung (bisa juga mencoba NIK dan password).
+
+## Catatan pengunci video (diperbarui)
+- Posisi tontonan terdepan hanya boleh maju sebesar waktu nyata yang berlalu. Bila video dipercepat (lewat menu, ekstensi peramban, atau cara lain), bagian yang "tersalip" ditolak dan video dikembalikan ke 1x.
+- Pemutar YouTube memakai kontrol sendiri (Putar/Jeda, Mundur 10 detik, Layar penuh) dan menyembunyikan kontrol bawaan YouTube yang memuat menu kecepatan.
+- Pengunci tetap berjalan di peramban, jadi tidak 100% kebal terhadap orang yang paham teknis. Untuk kewajiban ketat, kombinasikan dengan kuis dan pengawasan.
